@@ -94,87 +94,128 @@
       </link>
     </model>
 
-    <!-- outer walls -->
+    <!-- outer walls (height 2.2 m, pose Z 1.1 m) -->
     <model name="wall_left">
-      <static>true</static><pose>0.1 6 0.3 0 0 0</pose>
+      <static>true</static><pose>0.1 6 1.1 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>0.2 12 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>0.2 12 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>0.2 12 2.2</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.2 12 2.2</size></box></geometry>
           <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
       </link>
     </model>
     <model name="wall_right">
-      <static>true</static><pose>15.9 6 0.3 0 0 0</pose>
+      <static>true</static><pose>15.9 6 1.1 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>0.2 12 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>0.2 12 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>0.2 12 2.2</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.2 12 2.2</size></box></geometry>
           <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
       </link>
     </model>
     <model name="wall_bottom">
-      <static>true</static><pose>8 0.1 0.3 0 0 0</pose>
+      <static>true</static><pose>8 0.1 1.1 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>16 0.2 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>16 0.2 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>16 0.2 2.2</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>16 0.2 2.2</size></box></geometry>
           <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
       </link>
     </model>
     <model name="wall_top">
-      <static>true</static><pose>8 11.9 0.3 0 0 0</pose>
+      <static>true</static><pose>8 11.9 1.1 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>16 0.2 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>16 0.2 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>16 0.2 2.2</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>16 0.2 2.2</size></box></geometry>
           <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
       </link>
     </model>
 
-    <!-- interior wall A: x=5.0, y=3.5..7.5 -->
+    <!-- interior wall A: x=5.0, y=3.5..7.5, height 2.2 m -->
     <model name="wall_a">
-      <static>true</static><pose>5.0 5.5 0.3 0 0 0</pose>
+      <static>true</static><pose>5.0 5.5 1.1 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>0.2 4.0 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>0.2 4.0 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>0.2 4.0 2.2</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.2 4.0 2.2</size></box></geometry>
           <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material></visual>
       </link>
     </model>
 
-    <!-- interior wall B: y=7.5, x=5.0..9.0 -->
+    <!-- interior wall B: y=7.5, x=5.0..9.0, height 2.2 m -->
     <model name="wall_b">
-      <static>true</static><pose>7.0 7.5 0.3 0 0 0</pose>
+      <static>true</static><pose>7.0 7.5 1.1 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>4.0 0.2 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>4.0 0.2 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>4.0 0.2 2.2</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>4.0 0.2 2.2</size></box></geometry>
           <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material></visual>
       </link>
     </model>
 
-    <!-- box C: x=10..11, y=4..5 -->
+    <!-- 3D obstacles (pillars and boxes of varying heights) -->
+    <!-- box C: x=10.5, y=4.5, height 1.8 m -->
     <model name="box_c">
-      <static>true</static><pose>10.5 4.5 0.3 0 0 0</pose>
+      <static>true</static><pose>10.5 4.5 0.9 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>1.0 1.0 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>1.0 1.0 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>1.0 1.0 1.8</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.0 1.0 1.8</size></box></geometry>
           <material><ambient>0.8 0.5 0.2 1</ambient><diffuse>0.8 0.5 0.2 1</diffuse></material></visual>
       </link>
     </model>
 
-    <!-- box D: x=12..13, y=7..8 -->
+    <!-- box D: x=12.5, y=7.5, height 2.0 m -->
     <model name="box_d">
-      <static>true</static><pose>12.5 7.5 0.3 0 0 0</pose>
+      <static>true</static><pose>12.5 7.5 1.0 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>1.0 1.0 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>1.0 1.0 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>1.0 1.0 2.0</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.0 1.0 2.0</size></box></geometry>
           <material><ambient>0.8 0.5 0.2 1</ambient><diffuse>0.8 0.5 0.2 1</diffuse></material></visual>
       </link>
     </model>
 
-    <!-- box E: x=7..8, y=9..10 -->
+    <!-- box E: x=7.5, y=9.5, height 1.6 m -->
     <model name="box_e">
-      <static>true</static><pose>7.5 9.5 0.3 0 0 0</pose>
+      <static>true</static><pose>7.5 9.5 0.8 0 0 0</pose>
       <link name="link">
-        <collision name="collision"><geometry><box><size>1.0 1.0 0.6</size></box></geometry></collision>
-        <visual name="visual"><geometry><box><size>1.0 1.0 0.6</size></box></geometry>
+        <collision name="collision"><geometry><box><size>1.0 1.0 1.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.0 1.0 1.6</size></box></geometry>
           <material><ambient>0.8 0.5 0.2 1</ambient><diffuse>0.8 0.5 0.2 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- column 1: Cylindrical pillar at (3.5, 4.0), radius 0.35m, height 2.2m -->
+    <model name="column_1">
+      <static>true</static><pose>3.5 4.0 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><cylinder><radius>0.35</radius><length>2.2</length></cylinder></geometry></collision>
+        <visual name="visual"><geometry><cylinder><radius>0.35</radius><length>2.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.6 0.8 1</ambient><diffuse>0.3 0.6 0.8 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- column 2: Cylindrical pillar at (14.0, 3.5), radius 0.40m, height 2.2m -->
+    <model name="column_2">
+      <static>true</static><pose>14.0 3.5 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><cylinder><radius>0.40</radius><length>2.2</length></cylinder></geometry></collision>
+        <visual name="visual"><geometry><cylinder><radius>0.40</radius><length>2.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.6 0.8 1</ambient><diffuse>0.3 0.6 0.8 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- column 3: Cylindrical pillar at (13.0, 9.5), radius 0.35m, height 2.2m -->
+    <model name="column_3">
+      <static>true</static><pose>13.0 9.5 1.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><cylinder><radius>0.35</radius><length>2.2</length></cylinder></geometry></collision>
+        <visual name="visual"><geometry><cylinder><radius>0.35</radius><length>2.2</length></cylinder></geometry>
+          <material><ambient>0.3 0.6 0.8 1</ambient><diffuse>0.3 0.6 0.8 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- box F: High block at (3.5, 8.5), size 0.9 x 0.9 x 1.4m -->
+    <model name="box_f">
+      <static>true</static><pose>3.5 8.5 0.7 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.9 0.9 1.4</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.9 0.9 1.4</size></box></geometry>
+          <material><ambient>0.85 0.4 0.25 1</ambient><diffuse>0.85 0.4 0.25 1</diffuse></material></visual>
       </link>
     </model>
   </world>

@@ -46,11 +46,11 @@
 ```
 map (全局静态地图坐标系)
  └── odom (里程计坐标系，由 AMCL 维护 map -> odom)
-      └── lidar_odom (由 static_transform_publisher 连接，identity 变换)
+      └── lidar_odom (由 static_transform_publisher 连接，精确补偿雷达对地离地高度 z=0.47m)
            └── base_link (由 FAST-LIO 实时高频计算发布高精度位姿)
                 ├── laser_link (URDF 固定连接)
-                ├── livox_frame (MID-360 传感器硬件坐标系)
-                └── 驱动轮与转向轮连杆 (robot_state_publisher)
+                ├── livox_frame (MID-360 传感器硬件坐标系，水平平放安装)
+                └── 驱动轮与转向悬挂立柱、轮毂组件 (robot_state_publisher 完整连接)
 ```
 
 ---

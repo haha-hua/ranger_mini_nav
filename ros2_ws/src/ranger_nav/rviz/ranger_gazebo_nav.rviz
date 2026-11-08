@@ -101,7 +101,7 @@ Visualization Manager:
       Channel Name: intensity
       Color Transformer: Intensity
       Decay Time: 5
-      Enabled: true
+      Enabled: false
       Name: 3D Lidar Cloud
       Position Transformer: XYZ
       Queue Size: 5

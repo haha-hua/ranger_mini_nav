@@ -32,9 +32,14 @@
       <mass value="1"/>
       <inertia ixx="0.00636" ixy="0" ixz="0" iyy="0.00636" iyz="0" izz="0.01046"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.035" length="0.06"/></geometry>
+    <visual name="fr_steering_column">
+      <origin xyz="0 0 -0.06" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.12"/></geometry>
+      <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
+    </visual>
+    <visual name="fr_steering_hub">
+      <origin xyz="0 0 -0.12" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.045" length="0.082"/></geometry>
       <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
     </visual>
   </link>
@@ -75,9 +80,14 @@
       <mass value="1"/>
       <inertia ixx="0.00636" ixy="0" ixz="0" iyy="0.00636" iyz="0" izz="0.01046"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.035" length="0.06"/></geometry>
+    <visual name="fl_steering_column">
+      <origin xyz="0 0 -0.06" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.12"/></geometry>
+      <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
+    </visual>
+    <visual name="fl_steering_hub">
+      <origin xyz="0 0 -0.12" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.045" length="0.082"/></geometry>
       <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
     </visual>
   </link>
@@ -118,9 +128,14 @@
       <mass value="1"/>
       <inertia ixx="0.00636" ixy="0" ixz="0" iyy="0.00636" iyz="0" izz="0.01046"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.035" length="0.06"/></geometry>
+    <visual name="rl_steering_column">
+      <origin xyz="0 0 -0.06" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.12"/></geometry>
+      <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
+    </visual>
+    <visual name="rl_steering_hub">
+      <origin xyz="0 0 -0.12" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.045" length="0.082"/></geometry>
       <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
     </visual>
   </link>
@@ -161,9 +176,14 @@
       <mass value="1"/>
       <inertia ixx="0.00636" ixy="0" ixz="0" iyy="0.00636" iyz="0" izz="0.01046"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.035" length="0.06"/></geometry>
+    <visual name="rr_steering_column">
+      <origin xyz="0 0 -0.06" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.12"/></geometry>
+      <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
+    </visual>
+    <visual name="rr_steering_hub">
+      <origin xyz="0 0 -0.12" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.045" length="0.082"/></geometry>
       <material name="steel"><color rgba="0.55 0.55 0.55 1.0"/></material>
     </visual>
   </link>

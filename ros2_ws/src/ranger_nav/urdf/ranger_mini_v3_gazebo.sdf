@@ -1,4 +1,4 @@
-<sdf version='1.10'>
+<sdf version='1.9'>
   <model name='ranger_mini_v3'>
     <link name='base_link'>
       <inertial>
@@ -26,11 +26,24 @@
         </material>
       </visual>
       <visual name='base_link_fixed_joint_lump__fl_steering_wheel_link_visual_1'>
-        <pose>0.25 0.19 -0.10000000000000001 0 0 0</pose>
+        <pose>0.25 0.19 -0.16 0 0 0</pose>
         <geometry>
           <cylinder>
-            <length>0.059999999999999998</length>
-            <radius>0.035000000000000003</radius>
+            <length>0.12</length>
+            <radius>0.035</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <diffuse>0.6875 0.6875 0.6875 1</diffuse>
+          <ambient>0.6875 0.6875 0.6875 1</ambient>
+        </material>
+      </visual>
+      <visual name='base_link_fixed_joint_lump__fl_steering_hub_visual'>
+        <pose>0.25 0.19 -0.22 1.5708 0 0</pose>
+        <geometry>
+          <cylinder>
+            <length>0.082</length>
+            <radius>0.045</radius>
           </cylinder>
         </geometry>
         <material>
@@ -39,11 +52,24 @@
         </material>
       </visual>
       <visual name='base_link_fixed_joint_lump__fr_steering_wheel_link_visual_2'>
-        <pose>0.25 -0.19 -0.10000000000000001 0 0 0</pose>
+        <pose>0.25 -0.19 -0.16 0 0 0</pose>
         <geometry>
           <cylinder>
-            <length>0.059999999999999998</length>
-            <radius>0.035000000000000003</radius>
+            <length>0.12</length>
+            <radius>0.035</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <diffuse>0.6875 0.6875 0.6875 1</diffuse>
+          <ambient>0.6875 0.6875 0.6875 1</ambient>
+        </material>
+      </visual>
+      <visual name='base_link_fixed_joint_lump__fr_steering_hub_visual'>
+        <pose>0.25 -0.19 -0.22 1.5708 0 0</pose>
+        <geometry>
+          <cylinder>
+            <length>0.082</length>
+            <radius>0.045</radius>
           </cylinder>
         </geometry>
         <material>
@@ -65,11 +91,24 @@
         </material>
       </visual>
       <visual name='base_link_fixed_joint_lump__rl_steering_wheel_link_visual_4'>
-        <pose>-0.25 0.19 -0.10000000000000001 0 0 0</pose>
+        <pose>-0.25 0.19 -0.16 0 0 0</pose>
         <geometry>
           <cylinder>
-            <length>0.059999999999999998</length>
-            <radius>0.035000000000000003</radius>
+            <length>0.12</length>
+            <radius>0.035</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <diffuse>0.6875 0.6875 0.6875 1</diffuse>
+          <ambient>0.6875 0.6875 0.6875 1</ambient>
+        </material>
+      </visual>
+      <visual name='base_link_fixed_joint_lump__rl_steering_hub_visual'>
+        <pose>-0.25 0.19 -0.22 1.5708 0 0</pose>
+        <geometry>
+          <cylinder>
+            <length>0.082</length>
+            <radius>0.045</radius>
           </cylinder>
         </geometry>
         <material>
@@ -78,11 +117,24 @@
         </material>
       </visual>
       <visual name='base_link_fixed_joint_lump__rr_steering_wheel_link_visual_5'>
-        <pose>-0.25 -0.19 -0.10000000000000001 0 0 0</pose>
+        <pose>-0.25 -0.19 -0.16 0 0 0</pose>
         <geometry>
           <cylinder>
-            <length>0.059999999999999998</length>
-            <radius>0.035000000000000003</radius>
+            <length>0.12</length>
+            <radius>0.035</radius>
+          </cylinder>
+        </geometry>
+        <material>
+          <diffuse>0.6875 0.6875 0.6875 1</diffuse>
+          <ambient>0.6875 0.6875 0.6875 1</ambient>
+        </material>
+      </visual>
+      <visual name='base_link_fixed_joint_lump__rr_steering_hub_visual'>
+        <pose>-0.25 -0.19 -0.22 1.5708 0 0</pose>
+        <geometry>
+          <cylinder>
+            <length>0.082</length>
+            <radius>0.045</radius>
           </cylinder>
         </geometry>
         <material>
@@ -118,7 +170,7 @@
         </lidar>
         <pose>0.25 0 0.17999999999999999 0 0 0</pose>
       </sensor>
-      <!-- Livox MID-360 3D LiDAR: 360 deg horizontal x 59 deg vertical (-7 deg to 52 deg) -->
+      <!-- Livox MID-360 3D LiDAR: mounted flat, 360 deg horizontal x 60 deg vertical (-25 deg to 35 deg) -->
       <sensor name='mid360_lidar' type='gpu_lidar'>
         <topic>/livox/lidar/pointcloud</topic>
         <update_rate>10</update_rate>
@@ -135,8 +187,8 @@
             <vertical>
               <samples>32</samples>
               <resolution>1</resolution>
-              <min_angle>-0.122173</min_angle>
-              <max_angle>0.907571</max_angle>
+              <min_angle>-0.436332</min_angle>
+              <max_angle>0.610865</max_angle>
             </vertical>
           </scan>
           <range>

@@ -84,7 +84,7 @@ def generate_launch_description():
         package='tf2_ros',
         executable='static_transform_publisher',
         name='odom_to_lidar_odom_static_tf',
-        arguments=['--frame-id', 'odom', '--child-frame-id', 'lidar_odom'],
+        arguments=['--frame-id', 'odom', '--child-frame-id', 'lidar_odom', '--x', '0', '--y', '0', '--z', '0.47'],
         parameters=[{'use_sim_time': use_sim_time}],
     )
 
