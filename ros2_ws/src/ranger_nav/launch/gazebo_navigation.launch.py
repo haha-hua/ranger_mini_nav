@@ -98,6 +98,14 @@ def generate_launch_description():
         parameters=[{'robot_description': robot_description, 'use_sim_time': True}],
     )
 
+    joint_state_publisher = Node(
+        package='joint_state_publisher',
+        executable='joint_state_publisher',
+        name='joint_state_publisher',
+        output='screen',
+        parameters=[{'use_sim_time': True}],
+    )
+
     spawn_robot = Node(
         package='ros_gz_sim',
         executable='create',
@@ -237,6 +245,20 @@ def generate_launch_description():
         }.items(),
     )
 
+    goal_safe_projector = Node(
+        condition=IfCondition(navigation),
+        package='ranger_nav',
+        executable='goal_safe_projector.py',
+        name='goal_safe_projector',
+        output='screen',
+        parameters=[{
+            'use_sim_time': True,
+            'cost_threshold': 85,
+            'max_search_radius': 3.0,
+            'robot_radius': 0.35,
+        }],
+    )
+
     rviz = Node(
         package='rviz2',
         executable='rviz2',
@@ -254,6 +276,7 @@ def generate_launch_description():
         gazebo_server,
         gazebo_gui,
         robot_state_publisher,
+        joint_state_publisher,
         bridge,
         odom_relay,
         TimerAction(period=3.0, actions=[spawn_robot]),
@@ -266,10 +289,11 @@ def generate_launch_description():
             icp_node,
             pcd_publisher,
         ]),
-        # Nav2 导航模块在定位/建图就绪后启动 (11.0s)
+        # Nav2 导航模块与目标安全守护在定位/建图就绪后启动 (11.0s)
         TimerAction(period=11.0, actions=[
             nav2_amcl,
             nav2_navigation_only,
+            goal_safe_projector,
         ]),
         TimerAction(period=13.0, actions=[rviz]),
     ])

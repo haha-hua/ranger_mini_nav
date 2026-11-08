@@ -65,12 +65,11 @@
       <geometry><sphere radius="0.09"/></geometry>
     </collision>
   </link>
-  <joint name="fr_wheel" type="revolute">
+  <joint name="fr_wheel" type="continuous">
     <origin xyz="0 0 -0.12" rpy="0 0 0"/>
     <parent link="fr_steering_wheel_link"/>
     <child link="fr_wheel_link"/>
     <axis xyz="0 1 0"/>
-    <limit effort="100.0" velocity="10.0" lower="-1e16" upper="1e16"/>
   </joint>
 
   <!-- front left -->
@@ -113,12 +112,11 @@
       <geometry><sphere radius="0.09"/></geometry>
     </collision>
   </link>
-  <joint name="fl_wheel" type="revolute">
+  <joint name="fl_wheel" type="continuous">
     <origin xyz="0 0 -0.12" rpy="0 0 0"/>
     <parent link="fl_steering_wheel_link"/>
     <child link="fl_wheel_link"/>
     <axis xyz="0 1 0"/>
-    <limit effort="100.0" velocity="10.0" lower="-1e16" upper="1e16"/>
   </joint>
 
   <!-- rear left -->
@@ -161,12 +159,11 @@
       <geometry><sphere radius="0.09"/></geometry>
     </collision>
   </link>
-  <joint name="rl_wheel" type="revolute">
+  <joint name="rl_wheel" type="continuous">
     <origin xyz="0 0 -0.12" rpy="0 0 0"/>
     <parent link="rl_steering_wheel_link"/>
     <child link="rl_wheel_link"/>
     <axis xyz="0 1 0"/>
-    <limit effort="100.0" velocity="10.0" lower="-1e16" upper="1e16"/>
   </joint>
 
   <!-- rear right -->
@@ -209,12 +206,11 @@
       <geometry><sphere radius="0.09"/></geometry>
     </collision>
   </link>
-  <joint name="rr_wheel" type="revolute">
+  <joint name="rr_wheel" type="continuous">
     <origin xyz="0 0 -0.12" rpy="0 0 0"/>
     <parent link="rr_steering_wheel_link"/>
     <child link="rr_wheel_link"/>
     <axis xyz="0 1 0"/>
-    <limit effort="100.0" velocity="10.0" lower="-1e16" upper="1e16"/>
   </joint>
 
   <link name="laser_link">

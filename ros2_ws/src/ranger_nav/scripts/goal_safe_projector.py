@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Goal Safe Projector - 目标点安全守护与可达性智能吸附节点.
+
+当用户在 RViz 中打点或探索算法打点落入障碍物内部（如墙壁、柱子或其膨胀层）导致不可达时，
+本节点自动检测并将目标点平移吸附到距离原目标最近的安全可通行边界，使机器人能够顺利到达
+障碍物前方的安全位置，避免规划失败和卡死。
+"""
+
+import math
+import rclpy
+from rclpy.node import Node
+from rclpy.action import ActionClient
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
+from geometry_msgs.msg import PoseStamped, Point
+from nav_msgs.msg import OccupancyGrid, Odometry
+from visualization_msgs.msg import Marker, MarkerArray
+from nav2_msgs.action import NavigateToPose
+from tf2_ros import Buffer, TransformListener
+
+
+def quaternion_from_yaw(yaw):
+    return {
+        'x': 0.0,
+        'y': 0.0,
+        'z': math.sin(yaw / 2.0),
+        'w': math.cos(yaw / 2.0)
+    }
+
+
+class GoalSafeProjector(Node):
+
+    def __init__(self):
+        super().__init__('goal_safe_projector')
+
+        self.declare_parameter('cost_threshold', 85)         # 代价大于此值视为危险/障碍物
+        self.declare_parameter('max_search_radius', 3.0)     # 最大向外吸附搜索半径 (米)
+        self.declare_parameter('robot_radius', 0.35)         # 机器人安全包络半径 (米)
+        self.declare_parameter('goal_in_topic', '/goal_pose')
+        self.declare_parameter('safe_goal_topic', '/goal_pose_safe')
+
+        self.cost_thresh = self.get_parameter('cost_threshold').value
+        self.max_radius = self.get_parameter('max_search_radius').value
+        self.robot_radius = self.get_parameter('robot_radius').value
+
+        self.costmap = None
+        self.map_info = None
+        self.latest_odom = None
+
+        # TF 监听器
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+
+        # 订阅小车里程计作为备用位姿获取
+        self.create_subscription(
+            Odometry,
+            '/odom',
+            self.odom_cb,
+            10)
+
+        # Transient Local QoS 适用于 /map 与代价地图
+        map_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL
+        )
+        volatile_qos = QoSProfile(
+            history=HistoryPolicy.KEEP_LAST,
+            depth=10,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.VOLATILE
+        )
+
+        # 订阅代价地图 (优先全局代价地图，兼容普通栅格地图)
+        self.create_subscription(
+            OccupancyGrid,
+            '/global_costmap/costmap',
+            self.costmap_cb,
+            volatile_qos)
+        self.create_subscription(
+            OccupancyGrid,
+            '/global_costmap/costmap',
+            self.costmap_cb,
+            map_qos)
+        self.create_subscription(
+            OccupancyGrid,
+            '/map',
+            self.map_cb,
+            map_qos)
+
+        # 订阅 RViz 或探索模块发出的原始目标点
+        goal_topic = self.get_parameter('goal_in_topic').value
+        self.create_subscription(
+            PoseStamped,
+            goal_topic,
+            self.goal_cb,
+            10)
+
+        # 发布修正后的安全目标与可视化标记
+        safe_topic = self.get_parameter('safe_goal_topic').value
+        self.safe_goal_pub = self.create_publisher(PoseStamped, safe_topic, 10)
+        self.marker_pub = self.create_publisher(MarkerArray, '/goal_projection_markers', 10)
+
+        # Action 客户端：用于在检测到不可达时立即发送安全目标抢占原目标
+        self.nav_action_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
+
+        self.get_logger().info('Goal Safe Projector (目标安全守护节点) 已就绪！')
+
+    def odom_cb(self, msg: Odometry):
+        self.latest_odom = msg
+
+    def costmap_cb(self, msg: OccupancyGrid):
+        if self.costmap is None:
+            self.get_logger().info('成功接收到全局代价地图 (/global_costmap/costmap)！')
+        self.costmap = msg
+        self.map_info = msg.info
+
+    def map_cb(self, msg: OccupancyGrid):
+        if self.costmap is None:
+            if self.map_info is None:
+                self.get_logger().info('成功接收到静态/SLAM地图 (/map)！')
+            self.costmap = msg
+            self.map_info = msg.info
+
+    def get_robot_pose(self):
+        try:
+            t = self.tf_buffer.lookup_transform('map', 'base_link', rclpy.time.Time())
+            return (t.transform.translation.x, t.transform.translation.y)
+        except Exception:
+            if self.latest_odom is not None:
+                p = self.latest_odom.pose.pose.position
+                return (p.x, p.y)
+            return None
+
+    def world_to_map(self, x, y):
+        if self.map_info is None:
+            return None, None
+        res = self.map_info.resolution
+        ox = self.map_info.origin.position.x
+        oy = self.map_info.origin.position.y
+        mx = int((x - ox) / res)
+        my = int((y - oy) / res)
+        if 0 <= mx < self.map_info.width and 0 <= my < self.map_info.height:
+            return mx, my
+        return None, None
+
+    def map_to_world(self, mx, my):
+        if self.map_info is None:
+            return 0.0, 0.0
+        res = self.map_info.resolution
+        ox = self.map_info.origin.position.x
+        oy = self.map_info.origin.position.y
+        return ox + (mx + 0.5) * res, oy + (my + 0.5) * res
+
+    def get_cost(self, mx, my):
+        if self.costmap is None or mx is None or my is None:
+            return 255
+        idx = my * self.map_info.width + mx
+        if 0 <= idx < len(self.costmap.data):
+            val = self.costmap.data[idx]
+            if val < 0:
+                return -1  # 未知区域
+            return val
+        return 255
+
+    def is_circle_free(self, cx, cy, radius_m):
+        """检查以 (cx, cy) 为中心、radius_m 为半径的区域是否无致命障碍."""
+        res = self.map_info.resolution
+        cell_r = int(math.ceil(radius_m / res))
+        mx, my = self.world_to_map(cx, cy)
+        if mx is None:
+            return False
+
+        for dx in range(-cell_r, cell_r + 1):
+            for dy in range(-cell_r, cell_r + 1):
+                if dx * dx + dy * dy <= cell_r * cell_r:
+                    c = self.get_cost(mx + dx, my + dy)
+                    if c >= 98:  # 接近致命障碍
+                        return False
+        return True
+
+    def find_safe_goal(self, orig_x, orig_y):
+        """在原目标周围寻找最近的可达安全点."""
+        robot_pos = self.get_robot_pose()
+        res = self.map_info.resolution
+
+        # 1. 优先策略：沿原目标指向小车位置的射线回退搜索
+        if robot_pos is not None:
+            rx, ry = robot_pos
+            dir_x = rx - orig_x
+            dir_y = ry - orig_y
+            dist_to_robot = math.hypot(dir_x, dir_y)
+            if dist_to_robot > 0.1:
+                norm_x = dir_x / dist_to_robot
+                norm_y = dir_y / dist_to_robot
+                step = res
+                cur_dist = 0.2
+                while cur_dist <= min(self.max_radius, dist_to_robot):
+                    test_x = orig_x + norm_x * cur_dist
+                    test_y = orig_y + norm_y * cur_dist
+                    mx, my = self.world_to_map(test_x, test_y)
+                    if mx is not None and my is not None:
+                        c = self.get_cost(mx, my)
+                        if 0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius):
+                            return test_x, test_y
+                    cur_dist += step
+
+        # 2. 备用策略：同心圆向外波前搜索最近合法点
+        step_r = res * 2.0
+        r = 0.2
+        while r <= self.max_radius:
+            num_samples = max(8, int(2.0 * math.pi * r / (res * 2.0)))
+            for i in range(num_samples):
+                ang = 2.0 * math.pi * i / num_samples
+                test_x = orig_x + r * math.cos(ang)
+                test_y = orig_y + r * math.sin(ang)
+                mx, my = self.world_to_map(test_x, test_y)
+                if mx is not None and my is not None:
+                    c = self.get_cost(mx, my)
+                    if 0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius):
+                        return test_x, test_y
+            r += step_r
+
+        return None, None
+
+    def goal_cb(self, msg: PoseStamped):
+        x = msg.pose.position.x
+        y = msg.pose.position.y
+        self.get_logger().info(f'收到打点目标: ({x:.2f}, {y:.2f})')
+
+        if self.map_info is None:
+            self.get_logger().warn('尚未接收到代价地图，原样放行目标点。')
+            return
+
+        mx, my = self.world_to_map(x, y)
+        if mx is None or my is None:
+            is_dangerous = True
+            cost = 255
+        else:
+            cost = self.get_cost(mx, my)
+            is_dangerous = (cost >= self.cost_thresh) or (not self.is_circle_free(x, y, self.robot_radius))
+
+        if not is_dangerous:
+            self.get_logger().info(f'目标点 ({x:.2f}, {y:.2f}) 处于安全通畅区域 (cost: {cost})，正常放行。')
+            return
+
+        self.get_logger().warn(
+            f'【目标安全守护】检测到目标点 ({x:.2f}, {y:.2f}) 位于障碍物内或碰撞危险区 (cost: {cost})！正在计算安全投影点...')
+
+        safe_x, safe_y = self.find_safe_goal(x, y)
+
+        if safe_x is None:
+            self.get_logger().error(f'未能在此目标周围 {self.max_radius}m 内找到安全通行点！')
+            return
+
+        # 计算朝向原目标的航向角 (到达后正面朝向障碍物)
+        yaw = math.atan2(y - safe_y, x - safe_x)
+        q = quaternion_from_yaw(yaw)
+
+        safe_msg = PoseStamped()
+        safe_msg.header = msg.header
+        safe_msg.pose.position.x = safe_x
+        safe_msg.pose.position.y = safe_y
+        safe_msg.pose.position.z = 0.0
+        safe_msg.pose.orientation.x = q['x']
+        safe_msg.pose.orientation.y = q['y']
+        safe_msg.pose.orientation.z = q['z']
+        safe_msg.pose.orientation.w = q['w']
+
+        dist = math.hypot(safe_x - x, safe_y - y)
+        self.get_logger().info(
+            f'【目标已成功修正】原始点 ({x:.2f}, {y:.2f}) -> 安全吸附点 ({safe_x:.2f}, {safe_y:.2f})，平移距离: {dist:.2f}m')
+
+        # 1. 发布修正后目标话题
+        self.safe_goal_pub.publish(safe_msg)
+
+        # 2. 发布 RViz 标记可视化修正过程
+        self.publish_markers(x, y, safe_x, safe_y, safe_msg.header)
+
+        # 3. 发送 Action 抢占导航，使机器人前往安全目标
+        if self.nav_action_client.wait_for_server(timeout_sec=2.0):
+            goal = NavigateToPose.Goal()
+            goal.pose = safe_msg
+            self.nav_action_client.send_goal_async(goal)
+            self.get_logger().info('已将修正后的安全目标派发至 Nav2 NavigateToPose！')
+
+    def publish_markers(self, ox, oy, sx, sy, header):
+        marker_array = MarkerArray()
+
+        # 标记 1: 原始障碍物点 (红色球体)
+        m_orig = Marker()
+        m_orig.header = header
+        m_orig.ns = 'original_goal_in_obstacle'
+        m_orig.id = 0
+        m_orig.type = Marker.SPHERE
+        m_orig.action = Marker.ADD
+        m_orig.pose.position.x = ox
+        m_orig.pose.position.y = oy
+        m_orig.pose.position.z = 0.2
+        m_orig.scale.x = 0.25
+        m_orig.scale.y = 0.25
+        m_orig.scale.z = 0.25
+        m_orig.color.r = 1.0
+        m_orig.color.g = 0.1
+        m_orig.color.b = 0.1
+        m_orig.color.a = 0.9
+
+        # 标记 2: 安全吸附点 (绿色圆柱)
+        m_safe = Marker()
+        m_safe.header = header
+        m_safe.ns = 'safe_projected_goal'
+        m_safe.id = 1
+        m_safe.type = Marker.CYLINDER
+        m_safe.action = Marker.ADD
+        m_safe.pose.position.x = sx
+        m_safe.pose.position.y = sy
+        m_safe.pose.position.z = 0.15
+        m_safe.scale.x = 0.35
+        m_safe.scale.y = 0.35
+        m_safe.scale.z = 0.3
+        m_safe.color.r = 0.1
+        m_safe.color.g = 0.9
+        m_safe.color.b = 0.2
+        m_safe.color.a = 0.9
+
+        # 标记 3: 连线 (黄色箭头 line)
+        m_line = Marker()
+        m_line.header = header
+        m_line.ns = 'projection_line'
+        m_line.id = 2
+        m_line.type = Marker.LINE_STRIP
+        m_line.action = Marker.ADD
+        m_line.scale.x = 0.05
+        m_line.color.r = 1.0
+        m_line.color.g = 0.9
+        m_line.color.b = 0.0
+        m_line.color.a = 0.8
+        p1 = Point(x=ox, y=oy, z=0.2)
+        p2 = Point(x=sx, y=sy, z=0.15)
+        m_line.points = [p1, p2]
+
+        marker_array.markers = [m_orig, m_safe, m_line]
+        self.marker_pub.publish(marker_array)
+
+
+def main():
+    rclpy.init()
+    node = GoalSafeProjector()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

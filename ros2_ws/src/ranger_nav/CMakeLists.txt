@@ -11,6 +11,7 @@ install(PROGRAMS
   scripts/send_goals.py
   scripts/odom_relay.py
   scripts/save_map.py
+  scripts/goal_safe_projector.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
