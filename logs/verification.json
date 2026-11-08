@@ -1,0 +1,24 @@
+{
+  "goals": [
+    {
+      "goal": 1,
+      "target": {
+        "x": 4.5,
+        "y": 2.0,
+        "yaw": 0.0
+      },
+      "final_pose": {
+        "x": 4.226302021590069,
+        "y": 2.003592185841286,
+        "yaw": 0.0246432389031451
+      },
+      "position_error_m": 0.27372155045739727,
+      "yaw_error_rad": 0.0246432389031451,
+      "status": "SUCCEEDED",
+      "duration_s": 6.86047625541687,
+      "success": true
+    }
+  ],
+  "overall_success": true,
+  "odom_trace": "/home/haha_hua/small_car/logs/odom_trace.csv"
+}

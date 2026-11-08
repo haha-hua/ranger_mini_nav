@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<robot name="ranger_mini_v3">
+  <!-- Ranger Mini V3: wheelbase 0.494 m, track 0.364 m, body approx. 0.72 x 0.58 m -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0.125" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.72 0.58 0.25"/>
+      </geometry>
+      <material name="grey">
+        <color rgba="0.35 0.35 0.35 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.125" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.72 0.58 0.25"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <link name="laser_link">
+    <visual>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.035" length="0.06"/>
+      </geometry>
+      <material name="blue">
+        <color rgba="0.1 0.2 0.8 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_link"/>
+    <origin xyz="0.25 0.0 0.18" rpy="0 0 0"/>
+  </joint>
+</robot>

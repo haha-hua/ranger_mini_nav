@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.8)
+project(ranger_nav)
+
+find_package(ament_cmake REQUIRED)
+
+install(DIRECTORY launch config maps urdf worlds rviz
+  DESTINATION share/${PROJECT_NAME})
+
+install(PROGRAMS
+  scripts/sim_base_node.py
+  scripts/send_goals.py
+  scripts/odom_relay.py
+  DESTINATION lib/${PROJECT_NAME})
+
+ament_package()

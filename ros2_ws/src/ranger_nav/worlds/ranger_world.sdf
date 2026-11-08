@@ -1,0 +1,181 @@
+<?xml version="1.0" ?>
+<!-- Gazebo (Ignition Fortress) world matching maps/ranger_map.yaml:
+     16 m x 12 m, origin (0,0), walls 0.2 m thick, 0.6 m high. -->
+<sdf version="1.6">
+  <world name="ranger_world">
+    <physics name="1ms" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="ignition-gazebo-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="ignition-gazebo-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="ignition-gazebo-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="ignition-gazebo-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre</render_engine>
+    </plugin>
+    <plugin filename="ignition-gazebo-imu-system" name="gz::sim::systems::Imu"/>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+          <surface>
+            <friction>
+              <ode>
+                <!-- High ground friction, same as the official Fortress
+                     diff_drive_skid.sdf example, so wheel mu1/mu2=1 with
+                     slip/fdir1 gives clean skid-steer tracking. -->
+                <mu>50</mu>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+          <material>
+            <ambient>0.75 0.75 0.75 1</ambient>
+            <diffuse>0.75 0.75 0.75 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Static sensor used only to initialize the Ignition rendering engine at
+         world load time. Headless rendering cannot be initialized lazily when
+         the robot (and its lidar) is spawned later. -->
+    <model name="render_anchor">
+      <static>true</static>
+      <pose>0 0 1.0 0 0 0</pose>
+      <link name="link">
+        <sensor name="anchor_lidar" type="gpu_lidar">
+          <topic>/render_anchor</topic>
+          <update_rate>1</update_rate>
+          <always_on>1</always_on>
+          <visualize>false</visualize>
+          <lidar>
+            <scan>
+              <horizontal>
+                <samples>8</samples>
+                <resolution>1</resolution>
+                <min_angle>-3.14159</min_angle>
+                <max_angle>3.14159</max_angle>
+              </horizontal>
+              <vertical>
+                <samples>1</samples>
+                <resolution>1</resolution>
+                <min_angle>0</min_angle>
+                <max_angle>0</max_angle>
+              </vertical>
+            </scan>
+            <range>
+              <min>0.12</min>
+              <max>10.0</max>
+              <resolution>0.01</resolution>
+            </range>
+          </lidar>
+        </sensor>
+      </link>
+    </model>
+
+    <!-- outer walls -->
+    <model name="wall_left">
+      <static>true</static><pose>0.1 6 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.2 12 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.2 12 0.6</size></box></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="wall_right">
+      <static>true</static><pose>15.9 6 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.2 12 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.2 12 0.6</size></box></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="wall_bottom">
+      <static>true</static><pose>8 0.1 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>16 0.2 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>16 0.2 0.6</size></box></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="wall_top">
+      <static>true</static><pose>8 11.9 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>16 0.2 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>16 0.2 0.6</size></box></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- interior wall A: x=5.0, y=3.5..7.5 -->
+    <model name="wall_a">
+      <static>true</static><pose>5.0 5.5 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>0.2 4.0 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>0.2 4.0 0.6</size></box></geometry>
+          <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- interior wall B: y=7.5, x=5.0..9.0 -->
+    <model name="wall_b">
+      <static>true</static><pose>7.0 7.5 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>4.0 0.2 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>4.0 0.2 0.6</size></box></geometry>
+          <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- box C: x=10..11, y=4..5 -->
+    <model name="box_c">
+      <static>true</static><pose>10.5 4.5 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>1.0 1.0 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.0 1.0 0.6</size></box></geometry>
+          <material><ambient>0.8 0.5 0.2 1</ambient><diffuse>0.8 0.5 0.2 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- box D: x=12..13, y=7..8 -->
+    <model name="box_d">
+      <static>true</static><pose>12.5 7.5 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>1.0 1.0 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.0 1.0 0.6</size></box></geometry>
+          <material><ambient>0.8 0.5 0.2 1</ambient><diffuse>0.8 0.5 0.2 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- box E: x=7..8, y=9..10 -->
+    <model name="box_e">
+      <static>true</static><pose>7.5 9.5 0.3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>1.0 1.0 0.6</size></box></geometry></collision>
+        <visual name="visual"><geometry><box><size>1.0 1.0 0.6</size></box></geometry>
+          <material><ambient>0.8 0.5 0.2 1</ambient><diffuse>0.8 0.5 0.2 1</diffuse></material></visual>
+      </link>
+    </model>
+  </world>
+</sdf>

@@ -1,0 +1,31 @@
+# Build & install artifacts
+build/
+install/
+log/
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Runtime caches and hidden folders
+.gz_home/
+.ros/
+.vscode/
+.screenshots/
+*.tar.gz
+*.deb
+
+# Logs
+logs/*.log
+logs/ros/
+logs/gazebo/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Large third-party and reference packages
+ref/
+third_party/
+ros_nav2/
+ugv_sdk/install/
