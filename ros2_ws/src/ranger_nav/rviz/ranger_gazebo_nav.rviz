@@ -1,21 +1,22 @@
 Panels:
   - Class: rviz_common/Displays
-    Help Height: 78
+    Help Height: 138
     Name: Displays
     Property Tree Widget:
       Expanded:
         - /Global Options1
+        - /RobotModel1
+        - /3D Obstacles (PointCloud)1
         - /TF1
       Splitter Ratio: 0.5
-    Tree Height: 549
+    Tree Height: 603
   - Class: rviz_common/Selection
     Name: Selection
   - Class: rviz_common/Tool Properties
     Expanded:
-      - /2D Goal Pose1
       - /2D Pose Estimate1
     Name: Tool Properties
-    Splitter Ratio: 0.588679
+    Splitter Ratio: 0.5886790156364441
   - Class: rviz_common/Views
     Expanded:
       - /Current View1
@@ -32,7 +33,7 @@ Visualization Manager:
       Color: 160; 160; 164
       Enabled: true
       Line Style:
-        Line Width: 0.0299999993
+        Line Width: 0.029999999329447746
         Value: Lines
       Name: Grid
       Normal Cell Count: 0
@@ -44,16 +45,16 @@ Visualization Manager:
       Plane Cell Count: 20
       Reference Frame: <Fixed Frame>
       Value: true
-    - Alpha: 0.699999988
+    - Alpha: 0.15000000596046448
       Class: rviz_default_plugins/Map
       Color Scheme: map
       Draw Behind: true
       Enabled: true
       Name: Map
-      Alpha: 0.15
       Topic:
         Depth: 1
         Durability Policy: Transient Local
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /map
@@ -81,8 +82,66 @@ Visualization Manager:
         All Links Enabled: true
         Expand Joint Details: false
         Expand Link Details: false
-        Expand Trees: false
+        Expand Tree: false
         Link Tree Style: Links in Alphabetic Order
+        base_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        fl_steering_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        fl_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        fr_steering_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        fr_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        laser_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        livox_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        rl_steering_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        rl_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        rr_steering_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        rr_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+      Mass Properties:
+        Inertia: false
+        Mass: false
       Name: RobotModel
       TF Prefix: ""
       Update Interval: 0
@@ -119,43 +178,42 @@ Visualization Manager:
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max X: 10
-        Max Y: 10
-        Max Z: 10
-        Min X: -10
-        Min Y: -10
-        Min Z: -10
+        Max Value: 10
+        Min Value: -10
         Value: true
       Axis: Z
       Channel Name: intensity
       Class: rviz_default_plugins/LaserScan
       Color: 255; 0; 0
       Color Transformer: FlatColor
+      Decay Time: 0
       Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
+      Max Intensity: 4096
       Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: LaserScan
       Position Transformer: XYZ
-      Queue Size: 10
       Selectable: true
       Size (Pixels): 4
-      Size (m): 0.0299999993
+      Size (m): 0.029999999329447746
       Style: Flat Squares
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /scan
       Use Fixed Frame: true
       Use rainbow: true
-      Value: false
-    - Alpha: 1.0
+      Value: true
+    - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 2.0
-        Min Value: 0.0
+        Max Value: 1.8915739059448242
+        Min Value: -0.31026169657707214
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -166,28 +224,30 @@ Visualization Manager:
       Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
+      Max Intensity: 4096
       Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: 3D Obstacles (PointCloud)
       Position Transformer: XYZ
-      Queue Size: 10
       Selectable: true
       Size (Pixels): 4
-      Size (m): 0.05
+      Size (m): 0.10000000149011612
       Style: Flat Squares
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Best Effort
         Value: /segmentation/obstacle
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
-    - Alpha: 0.8
+    - Alpha: 0.800000011920929
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 10
-        Min Value: -10
+        Max Value: 1.8915739059448242
+        Min Value: -0.31647413969039917
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -198,24 +258,26 @@ Visualization Manager:
       Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
+      Max Intensity: 4096
       Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: Mid360 PointCloud
       Position Transformer: XYZ
-      Queue Size: 10
       Selectable: true
       Size (Pixels): 3
-      Size (m): 0.03
+      Size (m): 0.029999999329447746
       Style: Points
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Best Effort
         Value: /livox/lidar/pointcloud
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
-    - Alpha: 1.0
+    - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
         Max Value: 10
@@ -230,28 +292,30 @@ Visualization Manager:
       Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
+      Max Intensity: 4096
       Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: FAST-LIO Cloud Registered
       Position Transformer: XYZ
-      Queue Size: 10
       Selectable: true
       Size (Pixels): 3
-      Size (m): 0.04
+      Size (m): 0.03999999910593033
       Style: Points
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Best Effort
         Value: /cloud_registered
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
-    - Alpha: 0.6
+    - Alpha: 0.6000000238418579
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 2.2
-        Min Value: 0.0
+        Max Value: 2.200000047683716
+        Min Value: 0
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -262,24 +326,26 @@ Visualization Manager:
       Enabled: true
       Invert Rainbow: false
       Max Color: 255; 255; 255
+      Max Intensity: 4096
       Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: 3D Map (PCD)
       Position Transformer: XYZ
-      Queue Size: 1
       Selectable: true
       Size (Pixels): 3
-      Size (m): 0.04
+      Size (m): 0.03999999910593033
       Style: Points
       Topic:
         Depth: 1
         Durability Policy: Transient Local
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /cloud_pcd
       Use Fixed Frame: true
       Use rainbow: true
       Value: true
-    - Alpha: 0.300000012
+    - Alpha: 0.30000001192092896
       Class: rviz_default_plugins/Map
       Color Scheme: costmap
       Draw Behind: false
@@ -288,6 +354,7 @@ Visualization Manager:
       Topic:
         Depth: 1
         Durability Policy: Transient Local
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /global_costmap/costmap
@@ -299,7 +366,7 @@ Visualization Manager:
         Value: /global_costmap/costmap_updates
       Use Timestamp: false
       Value: true
-    - Alpha: 0.300000012
+    - Alpha: 0.30000001192092896
       Class: rviz_default_plugins/Map
       Color Scheme: costmap
       Draw Behind: false
@@ -308,6 +375,7 @@ Visualization Manager:
       Topic:
         Depth: 1
         Durability Policy: Transient Local
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /local_costmap/costmap
@@ -324,11 +392,11 @@ Visualization Manager:
       Class: rviz_default_plugins/Path
       Color: 25; 255; 0
       Enabled: true
-      Head Diameter: 0.300000012
-      Head Length: 0.300000012
-      Length: 0.300000012
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.30000001192092896
+      Length: 0.30000001192092896
       Line Style: Billboards
-      Line Width: 0.0799999982
+      Line Width: 0.07999999821186066
       Name: Global Path
       Offset:
         X: 0
@@ -336,13 +404,13 @@ Visualization Manager:
         Z: 0
       Pose Color: 255; 85; 255
       Pose Style: None
-      Queue Size: 10
-      Radius: 0.0299999993
-      Shaft Diameter: 0.100000001
-      Shaft Length: 0.100000001
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /plan
@@ -352,11 +420,11 @@ Visualization Manager:
       Class: rviz_default_plugins/Path
       Color: 0; 170; 255
       Enabled: true
-      Head Diameter: 0.300000012
-      Head Length: 0.300000012
-      Length: 0.300000012
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.30000001192092896
+      Length: 0.30000001192092896
       Line Style: Billboards
-      Line Width: 0.0799999982
+      Line Width: 0.07999999821186066
       Name: Local Plan
       Offset:
         X: 0
@@ -364,18 +432,20 @@ Visualization Manager:
         Z: 0
       Pose Color: 255; 85; 255
       Pose Style: None
-      Queue Size: 10
-      Radius: 0.0299999993
-      Shaft Diameter: 0.100000001
-      Shaft Length: 0.100000001
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /local_plan
       Value: true
     - Alpha: 1
+      Axes Length: 1
+      Axes Radius: 0.10000000149011612
       Class: rviz_default_plugins/PoseWithCovariance
       Color: 204; 41; 204
       Covariance:
@@ -385,42 +455,46 @@ Visualization Manager:
           Color Style: Unique
           Frame: Local
           Offset: 1
-          Style: Arrows
+          Scale: 1
+          Value: true
         Position:
-          Alpha: 0.300000012
+          Alpha: 0.30000001192092896
           Color: 204; 51; 204
           Scale: 1
           Value: true
         Value: true
       Enabled: true
-      Head Length: 0.150000006
-      Head Radius: 0.150000006
+      Head Length: 0.15000000596046448
+      Head Radius: 0.15000000596046448
       Name: AMCL Pose
-      Queue Size: 10
       Shaft Length: 0.5
-      Shaft Radius: 0.0299999993
+      Shaft Radius: 0.029999999329447746
       Shape: Arrow
       Topic:
         Depth: 1
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /amcl_pose
       Value: true
-    - Alpha: 0.699999988
+    - Alpha: 0.699999988079071
+      Arrow Length: 0.30000001192092896
+      Axes Length: 0.30000001192092896
+      Axes Radius: 0.009999999776482582
       Class: rviz_default_plugins/PoseArray
       Color: 0; 192; 0
       Enabled: true
-      Head Length: 0.150000006
-      Head Radius: 0.119999997
+      Head Length: 0.15000000596046448
+      Head Radius: 0.11999999731779099
       Name: Particle Cloud
-      Queue Size: 10
-      Shaft Length: 0.400000006
-      Shaft Radius: 0.0199999996
+      Shaft Length: 0.4000000059604645
+      Shaft Radius: 0.019999999552965164
       Shape: Arrow (Flat)
       Topic:
         Depth: 5
         Durability Policy: Volatile
+        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /particle_cloud
@@ -428,6 +502,8 @@ Visualization Manager:
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
       Name: Safe Goal Projection
+      Namespaces:
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -440,22 +516,71 @@ Visualization Manager:
       Frame Timeout: 15
       Frames:
         All Enabled: false
+        base_footprint:
+          Value: true
         base_link:
           Value: true
+        fl_steering_wheel_link:
+          Value: true
+        fl_wheel_link:
+          Value: true
+        fr_steering_wheel_link:
+          Value: true
+        fr_wheel_link:
+          Value: true
+        imu_link:
+          Value: true
         laser_link:
+          Value: true
+        lidar_link:
+          Value: true
+        lidar_odom:
+          Value: true
+        livox_frame:
           Value: true
         map:
           Value: true
         odom:
           Value: true
-      Marker Alpha: 1
+        rl_steering_wheel_link:
+          Value: true
+        rl_wheel_link:
+          Value: true
+        rr_steering_wheel_link:
+          Value: true
+        rr_wheel_link:
+          Value: true
       Marker Scale: 0.5
       Name: TF
       Show Arrows: false
       Show Axes: true
       Show Names: true
       Tree:
-        {}
+        map:
+          odom:
+            lidar_odom:
+              base_link:
+                base_footprint:
+                  {}
+                lidar_link:
+                  livox_frame:
+                    {}
+                  laser_link:
+                    {}
+                  imu_link:
+                    {}
+                fl_steering_wheel_link:
+                  fl_wheel_link:
+                    {}
+                fr_steering_wheel_link:
+                  fr_wheel_link:
+                    {}
+                rl_steering_wheel_link:
+                  rl_wheel_link:
+                    {}
+                rr_steering_wheel_link:
+                  rr_wheel_link:
+                    {}
       Update Interval: 0
       Value: true
   Enabled: true
@@ -493,40 +618,41 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 12.0
+      Distance: 12
       Enable Stereo Rendering:
-        Stereo Eye Separation: 0.0599999987
+        Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: 4.0
-        Y: 2.0
-        Z: 0.0
+        X: 4
+        Y: 2
+        Z: 0
       Focal Shape Fixed Size: true
-      Focal Shape Size: 0.05
+      Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
-      Near Clip Distance: 0.01
-      Pitch: 0.65
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.7600001692771912
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz_default_plugins)
-      Yaw: -2.35
+      Yaw: 2.9481778144836426
     Saved: ~
 Window Geometry:
   Displays:
     collapsed: false
-  Height: 932
+  Height: 1672
   Hide Left Dock: false
   Hide Right Dock: true
   Navigation 2:
     collapsed: false
+  QMainWindow State: 000000ff00000000fd0000000100000000000003c0000005ecfc0200000005fb000000100044006900730070006c006100790073010000006e000003530000018200fffffffb0000001200530065006c0065006300740069006f006e00000001fc000000b0000000b000fffffffb0000001e0054006f006f006c002000500072006f00700065007200740069006500730000000207000000f3000000b000fffffffb0000000a005600690065007700730000000259000001710000013200fffffffb00000018004e0061007600690067006100740069006f006e0020003201000003cd0000028d0000021600ffffff000006e8000005ec00000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Selection:
     collapsed: false
   Tool Properties:
     collapsed: false
   Views:
     collapsed: false
-  Width: 1549
-  X: 60
-  Y: 60
+  Width: 2740
+  X: 140
+  Y: 54

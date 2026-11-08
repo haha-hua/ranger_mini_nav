@@ -213,7 +213,16 @@
     <axis xyz="0 1 0"/>
   </joint>
 
-  <link name="laser_link">
+  <!-- Base footprint: ground projection frame -->
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <origin xyz="0 0 -0.22" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="base_footprint"/>
+  </joint>
+
+  <!-- MID-360 3D LiDAR: primary sensor body link -->
+  <link name="lidar_link">
     <inertial>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <mass value="0.2"/>
@@ -222,31 +231,37 @@
     <visual>
       <origin xyz="0 0 0.03" rpy="0 0 0"/>
       <geometry><cylinder radius="0.04" length="0.06"/></geometry>
-      <material name="laser_blue"><color rgba="0.1 0.2 0.8 1.0"/></material>
+      <material name="lidar_grey"><color rgba="0.2 0.25 0.3 1.0"/></material>
     </visual>
   </link>
-  <joint name="laser_joint" type="fixed">
+  <joint name="lidar_joint" type="fixed">
     <origin xyz="0.25 0 0.18" rpy="0 0 0"/>
     <parent link="base_link"/>
+    <child link="lidar_link"/>
+  </joint>
+
+  <!-- MID-360 PointCloud Data Stream Frame -->
+  <link name="livox_frame"/>
+  <joint name="livox_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="lidar_link"/>
+    <child link="livox_frame"/>
+  </joint>
+
+  <!-- 2D LaserScan Projection Frame -->
+  <link name="laser_link"/>
+  <joint name="laser_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="lidar_link"/>
     <child link="laser_link"/>
   </joint>
 
-  <link name="livox_frame">
-    <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <mass value="0.2"/>
-      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.03" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.04" length="0.06"/></geometry>
-      <material name="livox_green"><color rgba="0.1 0.8 0.2 1.0"/></material>
-    </visual>
-  </link>
-  <joint name="livox_joint" type="fixed">
-    <origin xyz="0.25 0 0.18" rpy="0 0 0"/>
-    <parent link="base_link"/>
-    <child link="livox_frame"/>
+  <!-- MID-360 Internal 6-Axis IMU Sensor Frame -->
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <parent link="lidar_link"/>
+    <child link="imu_link"/>
   </joint>
 
 
