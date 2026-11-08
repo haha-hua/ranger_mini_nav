@@ -22,6 +22,10 @@ def generate_launch_description():
     params_file = LaunchConfiguration('params_file')
     autostart = LaunchConfiguration('autostart')
     navigation = LaunchConfiguration('navigation')
+    mode = LaunchConfiguration('mode')
+    localization = LaunchConfiguration('localization')
+    pcd_path = LaunchConfiguration('pcd_path')
+    slam_params_file = LaunchConfiguration('slam_params_file')
 
     declare_gui = DeclareLaunchArgument(
         'gui', default_value='false',
@@ -49,6 +53,19 @@ def generate_launch_description():
     declare_navigation = DeclareLaunchArgument(
         'navigation', default_value='true',
         description='Start Nav2; set false to run Gazebo/robot/bridge only')
+    declare_mode = DeclareLaunchArgument(
+        'mode', default_value='nav',
+        description='Operation mode: nav (navigate in known map) or mapping (online slam exploration)')
+    declare_localization = DeclareLaunchArgument(
+        'localization', default_value='icp',
+        description='Localization method in nav mode: icp (3D point cloud matching) or amcl (2D scan matching)')
+    declare_pcd = DeclareLaunchArgument(
+        'pcd_path', default_value=os.path.join(pkg, 'maps', 'ranger_map.pcd'),
+        description='Target 3D PCD pointcloud map file for ICP localization')
+    declare_slam_params = DeclareLaunchArgument(
+        'slam_params_file',
+        default_value=os.path.join(pkg, 'config', 'mapper_params_online_async.yaml'),
+        description='SLAM Toolbox parameters for mapping mode')
 
     urdf_path = os.path.join(pkg, 'urdf', 'ranger_mini_v3_gazebo.urdf')
     sdf_path = os.path.join(pkg, 'urdf', 'ranger_mini_v3_gazebo.sdf')
@@ -127,9 +144,76 @@ def generate_launch_description():
         launch_arguments={'use_sim_time': 'true'}.items(),
     )
 
-    nav2 = IncludeLaunchDescription(
+    # 1. SLAM Toolbox: 在线无图建图与打点探索 (mode == 'mapping')
+    slam_toolbox = Node(
+        condition=IfCondition(PythonExpression(["'", mode, "' == 'mapping'"])),
+        package='slam_toolbox',
+        executable='async_slam_toolbox_node',
+        name='slam_toolbox',
+        output='screen',
+        parameters=[slam_params_file, {'use_sim_time': True}],
+    )
+
+    # 2. 3D 点云 ICP 匹配定位与地图发布 (mode == 'nav' and localization == 'icp')
+    map_server = Node(
+        condition=IfCondition(PythonExpression(
+            ["'", mode, "' == 'nav' and '", localization, "' == 'icp'"])),
+        package='nav2_map_server',
+        executable='map_server',
+        name='map_server',
+        output='screen',
+        parameters=[params_file, {'yaml_filename': map_yaml, 'use_sim_time': True}],
+    )
+
+    lifecycle_manager_map_server = Node(
+        condition=IfCondition(PythonExpression(
+            ["'", mode, "' == 'nav' and '", localization, "' == 'icp'"])),
+        package='nav2_lifecycle_manager',
+        executable='lifecycle_manager',
+        name='lifecycle_manager_map_server',
+        output='screen',
+        parameters=[{
+            'use_sim_time': True,
+            'autostart': autostart,
+            'node_names': ['map_server']
+        }],
+    )
+
+    icp_node = Node(
+        condition=IfCondition(PythonExpression(
+            ["'", mode, "' == 'nav' and '", localization, "' == 'icp'"])),
+        package='icp_registration',
+        executable='icp_registration_node',
+        name='icp_registration',
+        output='screen',
+        parameters=[
+            os.path.join(pkg, 'config', 'icp_localization.yaml'),
+            {'pcd_path': pcd_path, 'use_sim_time': True}
+        ],
+    )
+
+    pcd_publisher = Node(
+        condition=IfCondition(PythonExpression(
+            ["'", mode, "' == 'nav' and '", localization, "' == 'icp'"])),
+        package='pcl_ros',
+        executable='pcd_to_pointcloud',
+        name='pcd_to_pointcloud',
+        output='screen',
+        parameters=[{
+            'file_name': pcd_path,
+            'tf_frame': 'map',
+            'interval_time_ms': 2000,
+            'use_sim_time': True,
+        }],
+        remappings=[('/cloud_pcd', '/cloud_pcd')]
+    )
+
+    # 3. Nav2 传统 AMCL 导航 (mode == 'nav' and localization == 'amcl')
+    nav2_amcl = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(nav2_bringup, 'launch', 'bringup_launch.py')),
+        condition=IfCondition(PythonExpression(
+            ["'", navigation, "' == 'true' and '", mode, "' == 'nav' and '", localization, "' == 'amcl'"])),
         launch_arguments={
             'map': map_yaml,
             'params_file': params_file,
@@ -139,33 +223,18 @@ def generate_launch_description():
         }.items(),
     )
 
-    collision_monitor = Node(
-        package='nav2_collision_monitor',
-        executable='collision_monitor',
-        name='collision_monitor',
-        output='screen',
-        parameters=[{
-            'use_sim_time': True,
-            'base_frame_id': 'base_link',
-            'odom_frame_id': 'odom',
-            'cmd_vel_in_topic': '/cmd_vel_nav',
-            'cmd_vel_out_topic': '/cmd_vel',
-            'transform_tolerance': 0.5,
-            'source_timeout': 0.5,
-            'stop_pub_timeout': 1.0,
-            'polygons': ['StopZone'],
-            'StopZone.type': 'polygon',
-            'StopZone.points': [0.52, 0.29, 0.52, -0.29, -0.40, -0.29, -0.40, 0.29],
-            'StopZone.action_type': 'approach',
-            'StopZone.time_before_collision': 1.2,
-            'StopZone.simulation_time_step': 0.1,
-            'StopZone.max_points': 8,
-            'StopZone.enabled': True,
-            'observation_sources': ['scan'],
-            'scan.type': 'scan',
-            'scan.topic': '/scan',
-            'scan.enabled': True,
-        }],
+    # 4. Nav2 纯导航栈 (用于 mapping 在线建图探索，或 icp 3D 点云匹配导航)
+    nav2_navigation_only = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(nav2_bringup, 'launch', 'navigation_launch.py')),
+        condition=IfCondition(PythonExpression(
+            ["'", navigation, "' == 'true' and ('", mode, "' == 'mapping' or ('", mode, "' == 'nav' and '", localization, "' == 'icp'))"])),
+        launch_arguments={
+            'params_file': params_file,
+            'autostart': autostart,
+            'use_composition': 'False',
+            'use_sim_time': 'true',
+        }.items(),
     )
 
     rviz = Node(
@@ -181,6 +250,7 @@ def generate_launch_description():
     return LaunchDescription([
         declare_gui, declare_gazebo, declare_rviz, declare_world, declare_map,
         declare_params, declare_autostart, declare_navigation,
+        declare_mode, declare_localization, declare_pcd, declare_slam_params,
         gazebo_server,
         gazebo_gui,
         robot_state_publisher,
@@ -188,6 +258,18 @@ def generate_launch_description():
         odom_relay,
         TimerAction(period=3.0, actions=[spawn_robot]),
         TimerAction(period=5.0, actions=[mid360_perception]),
-        TimerAction(period=10.0, actions=[nav2], condition=IfCondition(navigation)),
-        TimerAction(period=12.0, actions=[rviz]),
+        # 在线建图或 ICP 定位模块在感知就绪后启动 (8.0s)
+        TimerAction(period=8.0, actions=[
+            slam_toolbox,
+            map_server,
+            lifecycle_manager_map_server,
+            icp_node,
+            pcd_publisher,
+        ]),
+        # Nav2 导航模块在定位/建图就绪后启动 (11.0s)
+        TimerAction(period=11.0, actions=[
+            nav2_amcl,
+            nav2_navigation_only,
+        ]),
+        TimerAction(period=13.0, actions=[rviz]),
     ])

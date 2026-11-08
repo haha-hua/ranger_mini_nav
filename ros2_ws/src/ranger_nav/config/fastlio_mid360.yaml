@@ -7,7 +7,7 @@
         filter_size_map: 0.2
         cube_side_length: 1000.0
         runtime_pos_log_enable: false
-        map_file_path: ""
+        map_file_path: "/home/haha_hua/small_car/ros2_ws/src/ranger_nav/maps/ranger_map.pcd"
 
         common:
             lid_topic:  "/livox/lidar/pointcloud"
@@ -44,5 +44,5 @@
             scan_bodyframe_pub_en: true
 
         pcd_save:
-            pcd_save_en: false
+            pcd_save_en: true
             interval: -1

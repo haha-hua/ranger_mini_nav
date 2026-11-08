@@ -10,6 +10,7 @@ install(PROGRAMS
   scripts/sim_base_node.py
   scripts/send_goals.py
   scripts/odom_relay.py
+  scripts/save_map.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
