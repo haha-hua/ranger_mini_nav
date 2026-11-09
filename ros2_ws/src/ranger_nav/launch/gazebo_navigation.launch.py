@@ -267,12 +267,13 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': True,
             'map_frame': 'map',
+            'mode': mode,
             'obstacle_topic': '/segmentation/obstacle',
             'wall_topic': '/obstacles_wall_cloud',
             'voxel_size': 0.10,
             'min_z': 0.10,
             'max_z': 1.80,
-            'pcd_init_path': pcd_path,
+            'pcd_init_path': PythonExpression(["'' if '", mode, "' == 'mapping' else '", pcd_path, "'"]),
         }],
     )
 

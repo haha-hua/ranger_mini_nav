@@ -38,6 +38,8 @@ pkill -9 -f "pcd_to_pointcloud" 2>/dev/null || true
 # 5. 强力终止小车 URDF 与自定义脚本进程
 pkill -9 -f "robot_state_publisher" 2>/dev/null || true
 pkill -9 -f "joint_state_publisher" 2>/dev/null || true
+pkill -9 -f "static_transform_publisher" 2>/dev/null || true
+pkill -9 -f "tf2_ros" 2>/dev/null || true
 pkill -9 -f "rviz2" 2>/dev/null || true
 pkill -9 -f "odom_relay.py" 2>/dev/null || true
 pkill -9 -f "goal_safe_projector.py" 2>/dev/null || true

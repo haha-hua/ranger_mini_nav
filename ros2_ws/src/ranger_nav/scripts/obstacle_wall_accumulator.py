@@ -52,6 +52,7 @@ class ObstacleWallAccumulator(Node):
 
         # 参数配置
         self.declare_parameter('map_frame', 'map')
+        self.declare_parameter('mode', 'mapping')
         self.declare_parameter('obstacle_topic', '/segmentation/obstacle')
         self.declare_parameter('wall_topic', '/obstacles_wall_cloud')
         self.declare_parameter('voxel_size', 0.10)          # 体素方块尺寸 (米)
@@ -60,6 +61,7 @@ class ObstacleWallAccumulator(Node):
         self.declare_parameter('pcd_init_path', '')         # 可选的已有 PCD 预加载路径
 
         self.map_frame = self.get_parameter('map_frame').value
+        self.mode = str(self.get_parameter('mode').value).lower()
         self.obstacle_topic = self.get_parameter('obstacle_topic').value
         self.wall_topic = self.get_parameter('wall_topic').value
         self.voxel_size = float(self.get_parameter('voxel_size').value)
@@ -75,9 +77,13 @@ class ObstacleWallAccumulator(Node):
         self.voxel_set = set()
         self.wall_points = []
 
-        # 如果指定了已有地图 PCD 文件且文件存在, 启动时预载入
-        if pcd_path and os.path.isfile(pcd_path):
+        # 严格区分模式:
+        # 在 mapping (无图建图探索) 模式下, 必须绝对从零开始, 严禁预加载任何先验地图!
+        # 只有在非 mapping (如 nav 导航模式) 下, 才允许载入已有地图作为底图
+        if self.mode != 'mapping' and pcd_path and os.path.isfile(pcd_path):
             self.preload_pcd(pcd_path)
+        else:
+            self.get_logger().info("建图探索模式 (mapping): 初始状态完全空白, 随着雷达实时探测从无到有构建厚墙!")
 
         # 订阅障碍物点云
         self.sub_obstacle = self.create_subscription(
