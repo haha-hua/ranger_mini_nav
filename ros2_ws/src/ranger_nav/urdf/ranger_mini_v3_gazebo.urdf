@@ -14,13 +14,84 @@
       <mass value="10"/>
       <inertia ixx="0.1354" ixy="0.0" ixz="0.0" iyy="0.2417" iyz="0.0" izz="0.3085"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 -0.1" rpy="0 0 0"/>
+    <!-- 主体底盘机仓：哑光深灰工业金属 -->
+    <visual name="chassis_body">
+      <origin xyz="0 0 -0.09" rpy="0 0 0"/>
       <geometry>
-        <box size="0.50 0.35 0.20"/>
+        <box size="0.48 0.32 0.16"/>
       </geometry>
-      <material name="ranger_grey">
-        <color rgba="0.75 0.78 0.82 1.0"/>
+      <material name="dark_carbon">
+        <color rgba="0.18 0.19 0.22 1.0"/>
+      </material>
+    </visual>
+    <!-- 上甲板工作台：磨砂银白铝合金 -->
+    <visual name="chassis_top_deck">
+      <origin xyz="0 0 -0.005" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.50 0.34 0.015"/>
+      </geometry>
+      <material name="brushed_silver">
+        <color rgba="0.82 0.84 0.88 1.0"/>
+      </material>
+    </visual>
+    <!-- AgileX 标志性亮黄科技警示腰线 (左侧) -->
+    <visual name="accent_strip_left">
+      <origin xyz="0 0.162 -0.06" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.44 0.012 0.025"/>
+      </geometry>
+      <material name="agilex_yellow">
+        <color rgba="0.98 0.72 0.08 1.0"/>
+      </material>
+    </visual>
+    <!-- AgileX 标志性亮黄科技警示腰线 (右侧) -->
+    <visual name="accent_strip_right">
+      <origin xyz="0 -0.162 -0.06" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.44 0.012 0.025"/>
+      </geometry>
+      <material name="agilex_yellow">
+        <color rgba="0.98 0.72 0.08 1.0"/>
+      </material>
+    </visual>
+    <!-- 前防撞保险杠 -->
+    <visual name="front_bumper">
+      <origin xyz="0.245 0 -0.09" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.035 0.33 0.06"/>
+      </geometry>
+      <material name="bumper_black">
+        <color rgba="0.10 0.10 0.12 1.0"/>
+      </material>
+    </visual>
+    <!-- 后防撞保险杠 -->
+    <visual name="rear_bumper">
+      <origin xyz="-0.245 0 -0.09" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.035 0.33 0.06"/>
+      </geometry>
+      <material name="bumper_black">
+        <color rgba="0.10 0.10 0.12 1.0"/>
+      </material>
+    </visual>
+    <!-- 激光雷达高强度型材支架立柱 -->
+    <visual name="lidar_pedestal">
+      <origin xyz="0.25 0 0.085" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.02" length="0.17"/>
+      </geometry>
+      <material name="mast_black">
+        <color rgba="0.12 0.12 0.15 1.0"/>
+      </material>
+    </visual>
+    <!-- 激光雷达安装托盘 -->
+    <visual name="lidar_plate">
+      <origin xyz="0.25 0 0.175" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.045" length="0.01"/>
+      </geometry>
+      <material name="brushed_silver">
+        <color rgba="0.82 0.84 0.88 1.0"/>
       </material>
     </visual>
   </link>
@@ -55,10 +126,20 @@
       <mass value="8"/>
       <inertia ixx="0.02047" ixy="0" ixz="0" iyy="0.0324" iyz="0" izz="0.02047"/>
     </inertial>
-    <visual>
+    <visual name="fr_tire">
       <origin xyz="0 0 0" rpy="1.5708 0 0"/>
       <geometry><cylinder radius="0.09" length="0.08"/></geometry>
-      <material name="rubber"><color rgba="0.12 0.12 0.12 1.0"/></material>
+      <material name="rubber_tread"><color rgba="0.12 0.12 0.14 1.0"/></material>
+    </visual>
+    <visual name="fr_rim">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.082"/></geometry>
+      <material name="alloy_rim"><color rgba="0.80 0.82 0.86 1.0"/></material>
+    </visual>
+    <visual name="fr_hub_cap">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.086"/></geometry>
+      <material name="hub_cap"><color rgba="0.22 0.24 0.28 1.0"/></material>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -102,10 +183,20 @@
       <mass value="8"/>
       <inertia ixx="0.02047" ixy="0" ixz="0" iyy="0.0324" iyz="0" izz="0.02047"/>
     </inertial>
-    <visual>
+    <visual name="fl_tire">
       <origin xyz="0 0 0" rpy="1.5708 0 0"/>
       <geometry><cylinder radius="0.09" length="0.08"/></geometry>
-      <material name="rubber"><color rgba="0.12 0.12 0.12 1.0"/></material>
+      <material name="rubber_tread"><color rgba="0.12 0.12 0.14 1.0"/></material>
+    </visual>
+    <visual name="fl_rim">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.082"/></geometry>
+      <material name="alloy_rim"><color rgba="0.80 0.82 0.86 1.0"/></material>
+    </visual>
+    <visual name="fl_hub_cap">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.086"/></geometry>
+      <material name="hub_cap"><color rgba="0.22 0.24 0.28 1.0"/></material>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -149,10 +240,20 @@
       <mass value="8"/>
       <inertia ixx="0.02047" ixy="0" ixz="0" iyy="0.0324" iyz="0" izz="0.02047"/>
     </inertial>
-    <visual>
+    <visual name="rl_tire">
       <origin xyz="0 0 0" rpy="1.5708 0 0"/>
       <geometry><cylinder radius="0.09" length="0.08"/></geometry>
-      <material name="rubber"><color rgba="0.12 0.12 0.12 1.0"/></material>
+      <material name="rubber_tread"><color rgba="0.12 0.12 0.14 1.0"/></material>
+    </visual>
+    <visual name="rl_rim">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.082"/></geometry>
+      <material name="alloy_rim"><color rgba="0.80 0.82 0.86 1.0"/></material>
+    </visual>
+    <visual name="rl_hub_cap">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.086"/></geometry>
+      <material name="hub_cap"><color rgba="0.22 0.24 0.28 1.0"/></material>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -196,10 +297,20 @@
       <mass value="8"/>
       <inertia ixx="0.02047" ixy="0" ixz="0" iyy="0.0324" iyz="0" izz="0.02047"/>
     </inertial>
-    <visual>
+    <visual name="rr_tire">
       <origin xyz="0 0 0" rpy="1.5708 0 0"/>
       <geometry><cylinder radius="0.09" length="0.08"/></geometry>
-      <material name="rubber"><color rgba="0.12 0.12 0.12 1.0"/></material>
+      <material name="rubber_tread"><color rgba="0.12 0.12 0.14 1.0"/></material>
+    </visual>
+    <visual name="rr_rim">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.082"/></geometry>
+      <material name="alloy_rim"><color rgba="0.80 0.82 0.86 1.0"/></material>
+    </visual>
+    <visual name="rr_hub_cap">
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.025" length="0.086"/></geometry>
+      <material name="hub_cap"><color rgba="0.22 0.24 0.28 1.0"/></material>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -228,10 +339,25 @@
       <mass value="0.2"/>
       <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
     </inertial>
-    <visual>
-      <origin xyz="0 0 0.03" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.04" length="0.06"/></geometry>
-      <material name="lidar_grey"><color rgba="0.2 0.25 0.3 1.0"/></material>
+    <!-- 真实 Livox MID-360 3D 传感器外壳 -->
+    <visual name="mid360_housing">
+      <origin xyz="-0.036 -0.030 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="package://ranger_nav/meshes/mid360.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="mid360_dark">
+        <color rgba="0.16 0.18 0.22 1.0"/>
+      </material>
+    </visual>
+    <!-- 光学半球窗口高光点缀 -->
+    <visual name="mid360_dome">
+      <origin xyz="0 0 0.038" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.030"/>
+      </geometry>
+      <material name="optic_glass">
+        <color rgba="0.1 0.35 0.55 0.85"/>
+      </material>
     </visual>
   </link>
   <joint name="lidar_joint" type="fixed">

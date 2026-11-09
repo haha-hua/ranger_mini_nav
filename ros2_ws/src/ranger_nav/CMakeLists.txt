@@ -3,7 +3,7 @@ project(ranger_nav)
 
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY launch config maps urdf worlds rviz
+install(DIRECTORY launch config maps urdf worlds rviz meshes
   DESTINATION share/${PROJECT_NAME})
 
 install(PROGRAMS
@@ -12,6 +12,7 @@ install(PROGRAMS
   scripts/odom_relay.py
   scripts/save_map.py
   scripts/goal_safe_projector.py
+  scripts/obstacle_wall_accumulator.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
