@@ -72,11 +72,23 @@ Visualization Manager:
     Style: Boxes
     Size (m): 0.08
     Size (Pixels): 3
-    Color Transformer: FlatColor
-    Color: 35; 38; 46
+    Color Transformer: RGB8
     Alpha: 1.0
     Decay Time: 0
     Use Fixed Frame: true
+    Value: true
+  - Class: rviz_default_plugins/Marker
+    Name: explored_free_space (FUEL Free Ground)
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /fuel_vis/explored_free_space
+    Namespaces:
+      fuel_free_plane: true
     Value: true
   - Class: rviz_default_plugins/MarkerArray
     Name: frontier (FUEL Incremental FIS)
@@ -90,19 +102,6 @@ Visualization Manager:
       Value: /planning_vis/frontier
     Namespaces:
       fuel_frontiers: true
-    Value: true
-  - Class: rviz_default_plugins/Marker
-    Name: sensor_fov (FUEL Lidar Frustum)
-    Enabled: true
-    Topic:
-      Depth: 5
-      Durability Policy: Volatile
-      Filter size: 10
-      History Policy: Keep Last
-      Reliability Policy: Reliable
-      Value: /planning_vis/sensor_fov
-    Namespaces:
-      fuel_sensor_fov: true
     Value: true
   - Class: rviz_default_plugins/Marker
     Name: executed_traj (FUEL Trajectory)
@@ -228,7 +227,7 @@ Visualization Manager:
     Visual Enabled: true
   - Class: rviz_default_plugins/PointCloud2
     Name: Realtime Mid360 PointCloud
-    Enabled: true
+    Enabled: false
     Topic:
       Depth: 5
       Durability Policy: Volatile

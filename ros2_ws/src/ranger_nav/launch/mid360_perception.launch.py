@@ -9,7 +9,7 @@ def generate_launch_description():
     pkg = get_package_share_directory('ranger_nav')
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='true')
-    scan_range_max = LaunchConfiguration('scan_range_max', default='6.5')
+    scan_range_max = LaunchConfiguration('scan_range_max', default='15.0')
 
     fastlio_config = os.path.join(pkg, 'config', 'fastlio_mid360.yaml')
     seg_config = os.path.join(pkg, 'config', 'segmentation.yaml')
@@ -74,7 +74,7 @@ def generate_launch_description():
             'angle_max': 3.14159,
             'angle_increment': 0.0087,  # ~0.5 deg
             'scan_time': 0.1,
-            'range_min': 0.2,
+            'range_min': 0.48,
             'range_max': scan_range_max,
             'use_inf': True,
             'inf_epsilon': 1.0

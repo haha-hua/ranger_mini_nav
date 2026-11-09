@@ -4,36 +4,39 @@
 完全对标 HKUST-Aerial-Robotics/FUEL 的 RViz 顶刊汇报级视觉效果:
 1. 经典暖白羊皮纸学术底色 (Background: #FFFDE0 / 255, 253, 224);
 2. 全局环境半透明幽灵剪影 (/map_generator/global_cloud, Alpha 0.025, 灰色底模);
-3. 实时探索实体深灰体素立体墙 (/real_map, Boxes 3D 体素积木, 优雅深炭黑 35, 38, 46);
-4. 增量前沿信息结构 (/planning_vis/frontier, FUEL 经典多色彩虹点云方块簇 drawCubes);
-5. 激光雷达传感器视场角锥 (/planning_vis/sensor_fov, 动态金黄线框锥体);
-6. 历史执行真实轨迹线 (/planning/travel_traj, 深海蓝航迹线);
-7. 实时规划探索全局路径 (/planning_vis/trajectory, 荧光翠绿规划线).
+3. 真实探索实体立体墙 (/real_map, Boxes 3D 体素积木, 随高度 Z 紫红-洋红-金黄渐变色彩, 告别纯黑死色);
+4. 动态自由空间修剪与连通滤波 (杜绝雷达射线与近场遮挡导致的放射状障碍物格子);
+5. 彻底关闭单向相机视场锥体 (FoV Cone), 适配全向 360° 激光雷达;
+6. 增量前沿信息结构 (/planning_vis/frontier, FUEL 经典多色彩虹点云方块簇 drawCubes);
+7. 真实航行轨迹线 (/planning/travel_traj, 深海蓝航迹线);
+8. 规划探索全局路径 (/planning_vis/trajectory, 荧光翠绿规划线);
+9. 已探索安全自由空间底模 (/fuel_vis/explored_free_space, 半透明天蓝色平整地面).
 """
 
 import os
 import math
+import struct
 import cv2
 import numpy as np
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import (
-    qos_profile_sensor_data,
     QoSProfile,
     QoSDurabilityPolicy,
     QoSReliabilityPolicy,
     QoSHistoryPolicy
 )
-from sensor_msgs.msg import LaserScan, PointCloud2
+from sensor_msgs.msg import PointCloud2, PointField
 import sensor_msgs_py.point_cloud2 as pc2
 from nav_msgs.msg import OccupancyGrid, Path
 from visualization_msgs.msg import Marker, MarkerArray
 from geometry_msgs.msg import Point
+from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformListener
 
 
-def get_fuel_color(h, alpha=0.85):
+def get_fuel_frontier_color(h, alpha=0.90):
     """FUEL 原版 getColor 算法: 彩虹色轮插值映射 [0, 1] -> RGBA."""
     h1 = float(h) % 1.0
     if h1 < 1.0 / 6.0:
@@ -56,29 +59,37 @@ def get_fuel_color(h, alpha=0.85):
         return (1.0, 1.0 - l, 0.0, alpha)  # Yellow to Red
 
 
-def quaternion_to_matrix(q, t):
-    """四元数与位移转 4x4 变换矩阵."""
-    x, y, z, w = q.x, q.y, q.z, q.w
-    tx, ty, tz = t.x, t.y, t.z
+def pack_rgb_to_float(r, g, b):
+    """将 (r, g, b) 打包为 ROS PointCloud2 标准 float32 格式 (0x00RRGGBB)."""
+    rgb_int = (int(r) << 16) | (int(g) << 8) | int(b)
+    return struct.unpack('f', struct.pack('I', rgb_int))[0]
 
-    r00 = 1.0 - 2.0 * (y * y + z * z)
-    r01 = 2.0 * (x * y - z * w)
-    r02 = 2.0 * (x * z + y * w)
 
-    r10 = 2.0 * (x * y + z * w)
-    r11 = 1.0 - 2.0 * (x * x + z * z)
-    r12 = 2.0 * (y * z - x * w)
-
-    r20 = 2.0 * (x * z - y * w)
-    r21 = 2.0 * (y * z + x * w)
-    r22 = 1.0 - 2.0 * (x * x + y * y)
-
-    return np.array([
-        [r00, r01, r02, tx],
-        [r10, r11, r12, ty],
-        [r20, r21, r22, tz],
-        [0.0, 0.0, 0.0, 1.0]
-    ], dtype=np.float32)
+def get_wall_height_color_float(z, z_min=0.08, z_max=0.60):
+    """
+    根据高度 Z 映射为经典的科研顶刊学术紫红洋红暖金渐变色 (告别死黑色):
+    z_min (底部): 深靛蓝紫 (Deep Violet / Indigo) -> (75, 20, 180)
+    z_mid1 (中低部): 鲜艳紫红 (Vivid Purple) -> (170, 25, 160)
+    z_mid2 (中高部): 艳丽洋红粉 (Vivid Magenta Pink) -> (235, 40, 120)
+    z_max (顶部): 暖金橙黄 (Warm Gold Amber) -> (255, 175, 20)
+    """
+    t = float(np.clip((z - z_min) / max(z_max - z_min, 1e-4), 0.0, 1.0))
+    if t < 0.33:
+        s = t / 0.33
+        r = int(75 + s * (170 - 75))
+        g = int(20 + s * (25 - 20))
+        b = int(180 - s * (180 - 160))
+    elif t < 0.66:
+        s = (t - 0.33) / 0.33
+        r = int(170 + s * (235 - 170))
+        g = int(25 + s * (40 - 25))
+        b = int(160 - s * (160 - 120))
+    else:
+        s = (t - 0.66) / 0.34
+        r = int(235 + s * (255 - 235))
+        g = int(40 + s * (175 - 40))
+        b = int(120 - s * (120 - 20))
+    return pack_rgb_to_float(r, g, b)
 
 
 class FuelVisualizer(Node):
@@ -90,15 +101,13 @@ class FuelVisualizer(Node):
         self.declare_parameter('mode', 'mapping')
         self.declare_parameter('map_frame', 'map')
         self.declare_parameter('robot_frame', 'base_link')
-        self.declare_parameter('lidar_frame', 'livox_frame')
-        self.declare_parameter('wall_height', 0.55)           # 实体墙高度 (米)
+        self.declare_parameter('wall_height', 0.60)           # 实体墙高度 (米)
         self.declare_parameter('voxel_size', 0.08)            # 体素方格尺寸 (米)
 
         self.pcd_path = self.get_parameter('pcd_path').value
         self.mode = str(self.get_parameter('mode').value).lower()
         self.map_frame = self.get_parameter('map_frame').value
         self.robot_frame = self.get_parameter('robot_frame').value
-        self.lidar_frame = self.get_parameter('lidar_frame').value
         self.wall_height = float(self.get_parameter('wall_height').value)
         self.voxel_size = float(self.get_parameter('voxel_size').value)
 
@@ -117,49 +126,60 @@ class FuelVisualizer(Node):
         if self.pcd_path and os.path.isfile(self.pcd_path):
             self.publish_ghost_map(self.pcd_path)
 
-        # 2. 真实探索体素墙发布器 (/real_map, PointCloud2 with Boxes style)
+        # 2. 真实探索体素墙发布器 (/real_map, PointCloud2 with RGB & Boxes style)
         self.pub_real_map = self.create_publisher(PointCloud2, '/real_map', 1)
 
         # 3. 前沿信息结构 (FIS) 彩虹方块发布器 (/planning_vis/frontier, MarkerArray)
         self.pub_frontier = self.create_publisher(MarkerArray, '/planning_vis/frontier', 10)
         self.last_frontier_num = 0
 
-        # 4. 传感器视场角锥发布器 (/planning_vis/sensor_fov, Marker)
-        self.pub_sensor_fov = self.create_publisher(Marker, '/planning_vis/sensor_fov', 1)
-
-        # 5. 真实航行轨迹发布器 (/planning/travel_traj, Marker)
+        # 4. 真实航行轨迹发布器 (/planning/travel_traj, Marker)
         self.pub_travel_traj = self.create_publisher(Marker, '/planning/travel_traj', 1)
         self.travel_points = []
         self.last_pose = None
 
-        # 6. 规划全局路径发布器 (/planning_vis/trajectory, Marker)
+        # 5. 规划全局路径发布器 (/planning_vis/trajectory, Marker)
         self.pub_planned_traj = self.create_publisher(Marker, '/planning_vis/trajectory', 1)
+
+        # 6. 已探索自由空间底模发布器 (/fuel_vis/explored_free_space, Marker)
+        self.pub_free_space = self.create_publisher(Marker, '/fuel_vis/explored_free_space', 1)
 
         # 订阅建图 OccupancyGrid (/map)
         map_sub_qos = QoSProfile(
             history=QoSHistoryPolicy.KEEP_LAST,
             depth=1,
             reliability=QoSReliabilityPolicy.RELIABLE,
-            durability=QoSDurabilityPolicy.TRANSIENT_LOCAL
+            durability=QoSDurabilityPolicy.VOLATILE
         )
         self.sub_map = self.create_subscription(OccupancyGrid, '/map', self.map_callback, map_sub_qos)
 
         # 订阅 Nav2 规划路径 (/plan)
         self.sub_plan = self.create_subscription(Path, '/plan', self.plan_callback, 10)
 
-        # 定时器: 10 Hz 更新机器人航行轨迹与传感器视场角锥
+        # 定时器: 10 Hz 更新机器人航行轨迹
         self.timer_robot = self.create_timer(0.1, self.update_robot_state_callback)
 
-        # 定时器: 2 Hz 定期刷新已探索实体墙点云 (低频高效)
+        # 定时器: 2 Hz 定期刷新已探索实体墙与自由底板
         self.timer_map = self.create_timer(0.5, self.publish_real_map_callback)
 
-        # 内部状态缓存
-        self.occupied_voxels = set()  # (vx, vy, vz)
+        # 内部状态缓存: 2D 占用柱字典 (vx, vy) -> (wx, wy)
+        self.occupied_columns = {}
         self.real_map_dirty = False
         self.map_info = None
-        self.grid_data = None
 
-        self.get_logger().info("HKUST FUEL 风格科研可视化系统已就绪！")
+        # 预计算高度层级与各层 RGB 颜色
+        self.z_levels = np.arange(0.08, self.wall_height + 0.01, self.voxel_size, dtype=np.float32)
+        self.z_rgb_floats = [get_wall_height_color_float(z, 0.08, self.wall_height) for z in self.z_levels]
+
+        # PointCloud2 字段定义: x, y, z, rgb
+        self.pc_fields = [
+            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+            PointField(name='rgb', offset=12, datatype=PointField.FLOAT32, count=1),
+        ]
+
+        self.get_logger().info("HKUST FUEL 顶刊科研探索可视化系统已就绪（全向雷达自适应/立体高度渐变/零假射线噪声）！")
 
     def publish_ghost_map(self, pcd_path):
         """载入全局点云并降采样为幽灵环境底模 (/map_generator/global_cloud)."""
@@ -191,38 +211,67 @@ class FuelVisualizer(Node):
             self.get_logger().warn(f"加载幽灵底模失败: {e}")
 
     def map_callback(self, msg: OccupancyGrid):
-        """处理最新占用栅格地图: 提取探索墙体并计算前沿彩虹簇 (FIS)."""
+        """处理最新占用栅格地图: 动态修剪自由空间、提取连通墙面、计算前沿彩虹簇 (FIS)."""
         w, h = msg.info.width, msg.info.height
         if w <= 0 or h <= 0:
             return
 
         self.map_info = msg.info
-        self.grid_data = np.array(msg.data, dtype=np.int8).reshape((h, w))
-
-        # 1. 提取探索打到的实体墙障碍物 (grid > 50)
-        occ_y, occ_x = np.where(self.grid_data > 50)
+        grid = np.array(msg.data, dtype=np.int8).reshape((h, w))
         res = msg.info.resolution
         origin_x = msg.info.origin.position.x
         origin_y = msg.info.origin.position.y
-
-        # 将每个障碍物栅格在垂直方向堆叠立体体素 (0.05m ~ 0.55m, 步长 0.10m)
-        z_levels = np.arange(0.08, self.wall_height + 0.01, 0.10, dtype=np.float32)
         inv_vox = 1.0 / self.voxel_size
 
+        # -------------------------------------------------------------
+        # 1. 动态自由空间修剪 (Free Space Pruning):
+        # 彻底解决“打出去的射线全都是障碍物格子”的核心方案：
+        # 当 SLAM 射线穿过并确认某区域为自由空间 (grid == 0) 时，
+        # 立即从已占用柱字典中剔除任何曾经被误判的旧栅格！
+        # -------------------------------------------------------------
+        free_y, free_x = np.where(grid == 0)
+        for i in range(len(free_x)):
+            wx = origin_x + (free_x[i] + 0.5) * res
+            wy = origin_y + (free_y[i] + 0.5) * res
+            vx = int(np.floor(wx * inv_vox + 0.5))
+            vy = int(np.floor(wy * inv_vox + 0.5))
+            if (vx, vy) in self.occupied_columns:
+                del self.occupied_columns[(vx, vy)]
+                self.real_map_dirty = True
+
+        # -------------------------------------------------------------
+        # 2. 高置信度障碍物提取与连通域去噪 (Denoised Wall Extraction):
+        # 只保留占用概率 >= 65 的高置信度格子，杜绝边缘跳变噪声；
+        # 同时进行连通域面积滤波 (area >= 2)，滤除孤立的单像素射线噪点。
+        # -------------------------------------------------------------
+        occ_mask = (grid >= 65).astype(np.uint8)
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(occ_mask, connectivity=8)
+
+        filtered_occ_mask = np.zeros_like(occ_mask)
+        for label_id in range(1, num_labels):
+            area = stats[label_id, cv2.CC_STAT_AREA]
+            if area >= 2:  # 实体墙壁必然具有连通面积，杜绝孤立放射线噪点
+                filtered_occ_mask[labels == label_id] = 1
+
+        occ_y, occ_x = np.where(filtered_occ_mask > 0)
         for i in range(len(occ_x)):
             wx = origin_x + (occ_x[i] + 0.5) * res
             wy = origin_y + (occ_y[i] + 0.5) * res
             vx = int(np.floor(wx * inv_vox + 0.5))
             vy = int(np.floor(wy * inv_vox + 0.5))
-            for z in z_levels:
-                vz = int(np.floor(z * inv_vox + 0.5))
-                k = (vx, vy, vz)
-                if k not in self.occupied_voxels:
-                    self.occupied_voxels.add(k)
-                    self.real_map_dirty = True
+            if (vx, vy) not in self.occupied_columns:
+                self.occupied_columns[(vx, vy)] = (wx, wy)
+                self.real_map_dirty = True
 
-        # 2. 提取并聚类前沿信息结构 (FIS: Frontier Information Structure)
-        self.extract_and_publish_frontiers(self.grid_data, msg.info)
+        # -------------------------------------------------------------
+        # 3. 提取并聚类前沿信息结构 (FIS: Frontier Information Structure)
+        # -------------------------------------------------------------
+        self.extract_and_publish_frontiers(grid, msg.info)
+
+        # -------------------------------------------------------------
+        # 4. 发布半透明天蓝色已探索自由空间底模
+        # -------------------------------------------------------------
+        self.publish_free_space_plane(grid, msg.info)
 
     def extract_and_publish_frontiers(self, grid, info):
         """FUEL 前沿提取与聚类算法: 提取未知边界并着色发布彩虹方块簇 (drawCubes)."""
@@ -238,11 +287,6 @@ class FuelVisualizer(Node):
         origin_x = info.origin.position.x
         origin_y = info.origin.position.y
 
-        marker_array = MarkerArray()
-        valid_cluster_idx = 0
-        total_valid = 0
-
-        # 第一遍统计有效聚类数量 (过滤小于 3 点的噪声碎片)
         valid_clusters = []
         for l in range(1, num_labels):
             pts_y, pts_x = np.where(labels == l)
@@ -251,6 +295,7 @@ class FuelVisualizer(Node):
         total_valid = len(valid_clusters)
 
         now_msg = self.get_clock().now().to_msg()
+        marker_array = MarkerArray()
 
         # 为每个前沿簇分配 FUEL 彩虹色，并构建 CUBE_LIST
         for i, (pts_x, pts_y) in enumerate(valid_clusters):
@@ -262,12 +307,12 @@ class FuelVisualizer(Node):
             marker.type = Marker.CUBE_LIST
             marker.action = Marker.ADD
 
-            marker.scale.x = self.voxel_size * 1.1
-            marker.scale.y = self.voxel_size * 1.1
+            marker.scale.x = self.voxel_size * 1.15
+            marker.scale.y = self.voxel_size * 1.15
             marker.scale.z = 0.12  # 前沿方块高度
 
             # FUEL 原版彩虹色
-            r, g, b, a = get_fuel_color(float(i) / max(total_valid, 1), alpha=0.90)
+            r, g, b, a = get_fuel_frontier_color(float(i) / max(total_valid, 1), alpha=0.92)
             marker.color.r = r
             marker.color.g = g
             marker.color.b = b
@@ -278,7 +323,7 @@ class FuelVisualizer(Node):
                 p = Point()
                 p.x = float(origin_x + (pts_x[j] + 0.5) * res)
                 p.y = float(origin_y + (pts_y[j] + 0.5) * res)
-                p.z = 0.15  # 略微浮空，极其醒目
+                p.z = 0.14  # 醒目浮空展示
                 marker.points.append(p)
 
             marker_array.markers.append(marker)
@@ -296,23 +341,70 @@ class FuelVisualizer(Node):
         self.last_frontier_num = total_valid
         self.pub_frontier.publish(marker_array)
 
-    def publish_real_map_callback(self):
-        """定期发布累积的探索实体立体墙 (/real_map)."""
-        if not self.occupied_voxels or not self.real_map_dirty:
+    def publish_free_space_plane(self, grid, info):
+        """发布学术探索经典半透明天蓝色平整地面底模 (/fuel_vis/explored_free_space)."""
+        free_y, free_x = np.where(grid == 0)
+        if len(free_x) == 0:
             return
 
-        res = self.voxel_size
-        pts = np.array([[k[0] * res, k[1] * res, k[2] * res] for k in self.occupied_voxels], dtype=np.float32)
+        # 抽样显示 (每步间隔 2 个栅格, 极大降低 RViz 渲染负荷)
+        step = 2
+        sel_x = free_x[::step]
+        sel_y = free_y[::step]
 
-        header = PointCloud2().header
+        res = info.resolution
+        origin_x = info.origin.position.x
+        origin_y = info.origin.position.y
+
+        marker = Marker()
+        marker.header.frame_id = self.map_frame
+        marker.header.stamp = self.get_clock().now().to_msg()
+        marker.ns = "fuel_free_plane"
+        marker.id = 0
+        marker.type = Marker.CUBE_LIST
+        marker.action = Marker.ADD
+
+        # 方块扁平覆盖地面
+        marker.scale.x = res * step * 1.05
+        marker.scale.y = res * step * 1.05
+        marker.scale.z = 0.015
+
+        # FUEL 学术经典清爽天蓝色 (#38bdf8), 半透明 0.35
+        marker.color.r = 0.22
+        marker.color.g = 0.74
+        marker.color.b = 0.97
+        marker.color.a = 0.35
+
+        marker.points = []
+        for i in range(len(sel_x)):
+            p = Point()
+            p.x = float(origin_x + (sel_x[i] + 0.5) * res)
+            p.y = float(origin_y + (sel_y[i] + 0.5) * res)
+            p.z = 0.01  # 紧贴地面平整展示
+            marker.points.append(p)
+
+        self.pub_free_space.publish(marker)
+
+    def publish_real_map_callback(self):
+        """定期发布随高度 Z 轴紫红-洋红-暖橙渐变的探索立体墙 (/real_map)."""
+        if not self.real_map_dirty:
+            return
+
+        points = []
+        for (wx, wy) in self.occupied_columns.values():
+            for z, rgb_float in zip(self.z_levels, self.z_rgb_floats):
+                points.append([wx, wy, z, rgb_float])
+
+        header = Header()
         header.stamp = self.get_clock().now().to_msg()
         header.frame_id = self.map_frame
-        cloud_msg = pc2.create_cloud_xyz32(header, pts)
+
+        cloud_msg = pc2.create_cloud(header, self.pc_fields, points)
         self.pub_real_map.publish(cloud_msg)
         self.real_map_dirty = False
 
     def update_robot_state_callback(self):
-        """10Hz 更新机器人历史执行航迹与传感器视场角锥 (FoV)."""
+        """10Hz 更新机器人历史执行真实航迹线 (/planning/travel_traj)."""
         try:
             tf = self.tf_buffer.lookup_transform(
                 self.map_frame,
@@ -323,16 +415,16 @@ class FuelVisualizer(Node):
             return
 
         pos = tf.transform.translation
-        cur_x, cur_y, cur_z = pos.x, pos.y, pos.z
+        cur_x, cur_y = pos.x, pos.y
 
-        # 1. 累积真实航线
+        # 累积真实航线 (每位移 >= 5cm 记录一个航迹点)
         if self.last_pose is None:
             self.travel_points.append(Point(x=cur_x, y=cur_y, z=0.08))
             self.last_pose = (cur_x, cur_y)
         else:
             dx = cur_x - self.last_pose[0]
             dy = cur_y - self.last_pose[1]
-            if math.hypot(dx, dy) >= 0.05:  # 每移动 5cm 记录一个航迹点
+            if math.hypot(dx, dy) >= 0.05:
                 self.travel_points.append(Point(x=cur_x, y=cur_y, z=0.08))
                 self.last_pose = (cur_x, cur_y)
 
@@ -351,46 +443,6 @@ class FuelVisualizer(Node):
         traj_marker.color.a = 1.0
         traj_marker.points = self.travel_points
         self.pub_travel_traj.publish(traj_marker)
-
-        # 2. 发布传感器视场角锥 (FoV Frustum Wireframe in lidar_frame)
-        fov_marker = Marker()
-        fov_marker.header.frame_id = self.lidar_frame
-        fov_marker.header.stamp = self.get_clock().now().to_msg()
-        fov_marker.ns = "fuel_sensor_fov"
-        fov_marker.id = 0
-        fov_marker.type = Marker.LINE_LIST
-        fov_marker.action = Marker.ADD
-        fov_marker.scale.x = 0.022  # 线宽
-
-        # FUEL 经典亮金黄 (#f59e0b)
-        fov_marker.color.r = 0.96
-        fov_marker.color.g = 0.62
-        fov_marker.color.b = 0.04
-        fov_marker.color.a = 0.85
-
-        # 构建长 2.2m、水平 ±32°、垂直 ±16° 的角锥视场线框
-        L = 2.2
-        w = L * math.tan(math.radians(32.0))
-        h = L * math.tan(math.radians(16.0))
-
-        origin = Point(x=0.0, y=0.0, z=0.0)
-        c0 = Point(x=L, y=w, z=h)
-        c1 = Point(x=L, y=-w, z=h)
-        c2 = Point(x=L, y=-w, z=-h)
-        c3 = Point(x=L, y=w, z=-h)
-
-        # 4条射线 + 4条底框边缘线
-        fov_marker.points = [
-            origin, c0,
-            origin, c1,
-            origin, c2,
-            origin, c3,
-            c0, c1,
-            c1, c2,
-            c2, c3,
-            c3, c0
-        ]
-        self.pub_sensor_fov.publish(fov_marker)
 
     def plan_callback(self, msg: Path):
         """将全局规划路径转为 FUEL 翠绿平滑规划线 (/planning_vis/trajectory)."""
