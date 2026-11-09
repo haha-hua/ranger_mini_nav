@@ -33,3 +33,6 @@ fi
 if [ -f "$RANGER_ROOT/ros2_ws/install/setup.bash" ]; then
   source "$RANGER_ROOT/ros2_ws/install/setup.bash"
 fi
+
+# 快捷一键清理所有 ROS2 与 Gazebo 残留进程
+alias killros="$RANGER_ROOT/kill_all.sh"
