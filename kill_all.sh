@@ -44,6 +44,8 @@ pkill -9 -f "rviz2" 2>/dev/null || true
 pkill -9 -f "odom_relay.py" 2>/dev/null || true
 pkill -9 -f "goal_safe_projector.py" 2>/dev/null || true
 pkill -9 -f "obstacle_wall_accumulator.py" 2>/dev/null || true
+pkill -9 -f "occupancy_grid_to_wall_cubes.py" 2>/dev/null || true
+pkill -9 -f "laser_wall_cubes.py" 2>/dev/null || true
 pkill -9 -f "sim_base_node.py" 2>/dev/null || true
 
 # 6. 兜底清理所有 ros2 launch 进程

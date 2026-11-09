@@ -259,21 +259,22 @@ def generate_launch_description():
         }],
     )
 
-    obstacle_wall_accumulator = Node(
+    laser_wall_cubes = Node(
         package='ranger_nav',
-        executable='obstacle_wall_accumulator.py',
-        name='obstacle_wall_accumulator',
+        executable='laser_wall_cubes.py',
+        name='laser_wall_cubes',
         output='screen',
         parameters=[{
             'use_sim_time': True,
             'map_frame': 'map',
             'mode': mode,
-            'obstacle_topic': '/segmentation/obstacle',
-            'wall_topic': '/obstacles_wall_cloud',
-            'voxel_size': 0.10,
-            'min_z': 0.10,
-            'max_z': 1.80,
-            'pcd_init_path': PythonExpression(["'' if '", mode, "' == 'mapping' else '", pcd_path, "'"]),
+            'scan_topic': '/scan',
+            'marker_topic': '/wall_marker_array',
+            'wall_cloud_topic': '/obstacles_wall_cloud',
+            'wall_height': 0.60,
+            'grid_resolution': 0.08,
+            'wall_thickness_scale': 1.15,
+            'max_detection_range': 6.5,
         }],
     )
 
@@ -308,7 +309,7 @@ def generate_launch_description():
             pcd_publisher,
         ]),
         TimerAction(period=9.5, actions=[
-            obstacle_wall_accumulator,
+            laser_wall_cubes,
         ]),
         # Nav2 导航模块与目标安全守护在定位/建图就绪后启动 (11.0s)
         TimerAction(period=11.0, actions=[
