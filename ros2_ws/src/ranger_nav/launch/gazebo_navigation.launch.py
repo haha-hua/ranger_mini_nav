@@ -259,22 +259,20 @@ def generate_launch_description():
         }],
     )
 
-    laser_wall_cubes = Node(
+    fuel_visualizer = Node(
         package='ranger_nav',
-        executable='laser_wall_cubes.py',
-        name='laser_wall_cubes',
+        executable='fuel_visualizer.py',
+        name='fuel_visualizer',
         output='screen',
         parameters=[{
             'use_sim_time': True,
-            'map_frame': 'map',
+            'pcd_path': pcd_path,
             'mode': mode,
-            'scan_topic': '/scan',
-            'marker_topic': '/wall_marker_array',
-            'wall_cloud_topic': '/obstacles_wall_cloud',
-            'wall_height': 0.60,
-            'grid_resolution': 0.08,
-            'wall_thickness_scale': 1.15,
-            'max_detection_range': 6.5,
+            'map_frame': 'map',
+            'robot_frame': 'base_link',
+            'lidar_frame': 'livox_frame',
+            'wall_height': 0.55,
+            'voxel_size': 0.08,
         }],
     )
 
@@ -309,7 +307,7 @@ def generate_launch_description():
             pcd_publisher,
         ]),
         TimerAction(period=9.5, actions=[
-            laser_wall_cubes,
+            fuel_visualizer,
         ]),
         # Nav2 导航模块与目标安全守护在定位/建图就绪后启动 (11.0s)
         TimerAction(period=11.0, actions=[

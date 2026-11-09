@@ -1,638 +1,289 @@
 Panels:
-  - Class: rviz_common/Displays
-    Help Height: 100
-    Name: Displays
-    Property Tree Widget:
-      Expanded:
-        - /Global Options1
-        - /Map (Costmap Color)1
-        - /RobotModel1
-        - /Realtime Mid360 PointCloud1
-      Splitter Ratio: 0.5
-    Tree Height: 603
-  - Class: rviz_common/Selection
-    Name: Selection
-  - Class: rviz_common/Tool Properties
+- Class: rviz_common/Displays
+  Help Height: 100
+  Name: Displays
+  Property Tree Widget:
     Expanded:
-      - /2D Pose Estimate1
-      - /2D Goal Pose1
-    Name: Tool Properties
-    Splitter Ratio: 0.5886790156364441
-  - Class: rviz_common/Views
-    Expanded:
-      - /Current View1
-    Name: Views
+    - /Global Options1
+    - /Map (Costmap Color)1
+    - /RobotModel1
+    - /Realtime Mid360 PointCloud1
     Splitter Ratio: 0.5
-  - Class: nav2_rviz_plugins/Navigation 2
-    Name: Navigation 2
+  Tree Height: 603
+- Class: rviz_common/Selection
+  Name: Selection
+- Class: rviz_common/Tool Properties
+  Expanded:
+  - /2D Pose Estimate1
+  - /2D Goal Pose1
+  Name: Tool Properties
+  Splitter Ratio: 0.5886790156364441
+- Class: rviz_common/Views
+  Expanded:
+  - /Current View1
+  Name: Views
+  Splitter Ratio: 0.5
+- Class: nav2_rviz_plugins/Navigation 2
+  Name: Navigation 2
 Visualization Manager:
-  Class: ""
+  Class: ''
   Displays:
-    - Alpha: 0.6
-      Cell Size: 1
-      Class: rviz_default_plugins/Grid
-      Color: 220; 222; 228
-      Enabled: true
-      Line Style:
-        Line Width: 0.015
-        Value: Lines
-      Name: Grid (Subtle)
-      Normal Cell Count: 0
-      Offset:
-        X: 0
-        Y: 0
-        Z: 0
-      Plane: XY
-      Plane Cell Count: 30
-      Reference Frame: <Fixed Frame>
-      Value: true
-    - Alpha: 0.88
-      Class: rviz_default_plugins/Map
-      Color Scheme: costmap
-      Draw Behind: true
-      Enabled: true
-      Name: Map (Clean Aesthetic)
-      Topic:
-        Depth: 1
-        Durability Policy: Transient Local
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /map
-      Update Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /map_updates
-      Use Timestamp: false
-      Value: true
-    - Alpha: 1.0
-      Class: rviz_default_plugins/Map
-      Color Scheme: map
-      Draw Behind: true
-      Enabled: false
-      Name: Map (Standard B&W Gray)
-      Topic:
-        Depth: 1
-        Durability Policy: Transient Local
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /map
-      Update Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /map_updates
-      Use Timestamp: false
-      Value: true
-    - Alpha: 1
-      Class: rviz_default_plugins/RobotModel
-      Collision Enabled: false
-      Description File: ""
-      Description Source: Topic
-      Description Topic:
-        Depth: 5
-        Durability Policy: Transient Local
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /robot_description
-      Enabled: true
-      Links:
-        All Links Enabled: true
-        Expand Joint Details: false
-        Expand Link Details: false
-        Expand Tree: false
-        Link Tree Style: Links in Alphabetic Order
-        base_footprint:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        base_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        fl_steering_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        fl_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        fr_steering_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        fr_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        imu_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        laser_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        lidar_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        livox_frame:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        rl_steering_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        rl_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        rr_steering_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-        rr_wheel_link:
-          Alpha: 1
-          Show Axes: false
-          Show Trail: false
-          Value: true
-      Mass Properties:
-        Inertia: false
-        Mass: false
-      Name: RobotModel
-      TF Prefix: ""
-      Update Interval: 0
-      Value: true
-      Visual Enabled: true
-    - Class: rviz_default_plugins/MarkerArray
-      Enabled: true
-      Name: 3D Obstacle Wall Cubes (Solid Violet)
-      Namespaces:
-        obstacle_wall_cubes: true
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /wall_marker_array
-      Value: true
-    - Alpha: 1.0
-      Autocompute Intensity Bounds: true
-      Autocompute Value Bounds:
-        Max Value: 10
-        Min Value: -10
+  - Class: rviz_default_plugins/Grid
+    Enabled: false
+    Name: Grid (FUEL Minimal)
+    Cell Size: 1
+    Color: 200; 200; 200
+    Line Style:
+      Line Width: 0.015
+      Value: Lines
+    Plane: XY
+    Plane Cell Count: 30
+    Reference Frame: <Fixed Frame>
+    Value: false
+  - Class: rviz_default_plugins/PointCloud2
+    Name: simulation_map (FUEL Ghost)
+    Enabled: true
+    Topic:
+      Depth: 1
+      Durability Policy: Transient Local
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /map_generator/global_cloud
+    Style: Flat Squares
+    Size (m): 0.1
+    Size (Pixels): 3
+    Color Transformer: FlatColor
+    Color: 161; 161; 161
+    Alpha: 0.025
+    Decay Time: 0
+    Use Fixed Frame: true
+    Value: true
+  - Class: rviz_default_plugins/PointCloud2
+    Name: real_map (FUEL Explored Voxels)
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /real_map
+    Style: Boxes
+    Size (m): 0.08
+    Size (Pixels): 3
+    Color Transformer: FlatColor
+    Color: 35; 38; 46
+    Alpha: 1.0
+    Decay Time: 0
+    Use Fixed Frame: true
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Name: frontier (FUEL Incremental FIS)
+    Enabled: true
+    Topic:
+      Depth: 10
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /planning_vis/frontier
+    Namespaces:
+      fuel_frontiers: true
+    Value: true
+  - Class: rviz_default_plugins/Marker
+    Name: sensor_fov (FUEL Lidar Frustum)
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /planning_vis/sensor_fov
+    Namespaces:
+      fuel_sensor_fov: true
+    Value: true
+  - Class: rviz_default_plugins/Marker
+    Name: executed_traj (FUEL Trajectory)
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /planning/travel_traj
+    Namespaces:
+      fuel_travel_traj: true
+    Value: true
+  - Class: rviz_default_plugins/Marker
+    Name: bspline_traj (FUEL Planned Path)
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /planning_vis/trajectory
+    Namespaces:
+      fuel_planned_traj: true
+    Value: true
+  - Alpha: 1
+    Class: rviz_default_plugins/RobotModel
+    Collision Enabled: false
+    Description File: ''
+    Description Source: Topic
+    Description Topic:
+      Depth: 5
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /robot_description
+    Enabled: true
+    Links:
+      All Links Enabled: true
+      Expand Joint Details: false
+      Expand Link Details: false
+      Expand Tree: false
+      Link Tree Style: Links in Alphabetic Order
+      base_footprint:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Axis: Z
-      Channel Name: intensity
-      Class: rviz_default_plugins/PointCloud2
-      Color: 145; 95; 195
-      Color Transformer: FlatColor
-      Decay Time: 0
-      Enabled: false
-      Invert Rainbow: false
-      Max Color: 255; 255; 255
-      Max Intensity: 4096
-      Min Color: 0; 0; 0
-      Min Intensity: 0
-      Name: 3D Obstacle Walls (Solid Violet)
-      Position Transformer: XYZ
-      Selectable: false
-      Size (Pixels): 3
-      Size (m): 0.10
-      Style: Boxes
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /obstacles_wall_cloud
-      Use Fixed Frame: true
-      Use rainbow: false
-      Value: false
-    - Alpha: 1.0
-      Autocompute Intensity Bounds: true
-      Autocompute Value Bounds:
-        Max Value: 10
-        Min Value: -10
+      base_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Axis: Z
-      Channel Name: intensity
-      Class: rviz_default_plugins/PointCloud2
-      Color: 0; 125; 255
-      Color Transformer: FlatColor
-      Decay Time: 0
-      Enabled: true
-      Invert Rainbow: false
-      Max Color: 255; 255; 255
-      Max Intensity: 4096
-      Min Color: 0; 0; 0
-      Min Intensity: 0
-      Name: Realtime Mid360 PointCloud
-      Position Transformer: XYZ
-      Selectable: false
-      Size (Pixels): 3
-      Size (m): 0.025
-      Style: Points
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Value: /livox/lidar/pointcloud
-      Use Fixed Frame: true
-      Use rainbow: false
-      Value: true
-    - Alpha: 0.9
-      Autocompute Intensity Bounds: true
-      Autocompute Value Bounds:
-        Max Value: 10
-        Min Value: -10
+      fl_steering_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Axis: Z
-      Channel Name: intensity
-      Class: rviz_default_plugins/LaserScan
-      Color: 220; 45; 45
-      Color Transformer: FlatColor
-      Decay Time: 0
-      Enabled: true
-      Invert Rainbow: false
-      Max Color: 255; 255; 255
-      Max Intensity: 4096
-      Min Color: 0; 0; 0
-      Min Intensity: 0
-      Name: LaserScan (2D Outline)
-      Position Transformer: XYZ
-      Selectable: false
-      Size (Pixels): 3
-      Size (m): 0.025
-      Style: Points
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /scan
-      Use Fixed Frame: true
-      Use rainbow: false
-      Value: true
-    - Alpha: 0.45
-      Autocompute Intensity Bounds: true
-      Autocompute Value Bounds:
-        Max Value: 2.2
-        Min Value: 0
+      fl_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Axis: Z
-      Channel Name: intensity
-      Class: rviz_default_plugins/PointCloud2
-      Color: 95; 105; 120
-      Color Transformer: FlatColor
-      Decay Time: 0
-      Enabled: false
-      Invert Rainbow: false
-      Max Color: 255; 255; 255
-      Max Intensity: 4096
-      Min Color: 0; 0; 0
-      Min Intensity: 0
-      Name: 3D Map (PCD Clean Monotone)
-      Position Transformer: XYZ
-      Selectable: false
-      Size (Pixels): 3
-      Size (m): 0.022
-      Style: Points
-      Topic:
-        Depth: 1
-        Durability Policy: Transient Local
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /cloud_pcd
-      Use Fixed Frame: true
-      Use rainbow: false
-      Value: false
-    - Alpha: 1
-      Buffer Length: 1
-      Class: rviz_default_plugins/Path
-      Color: 0; 65; 210
-      Enabled: true
-      Head Diameter: 0.2
-      Head Length: 0.2
-      Length: 0.2
-      Line Style: Billboards
-      Line Width: 0.045
-      Name: Global Path
-      Offset:
-        X: 0
-        Y: 0
-        Z: 0.02
-      Pose Color: 255; 85; 255
-      Pose Style: None
-      Radius: 0.02
-      Shaft Diameter: 0.1
-      Shaft Length: 0.1
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /plan
-      Value: true
-    - Alpha: 1
-      Buffer Length: 1
-      Class: rviz_default_plugins/Path
-      Color: 0; 195; 245
-      Enabled: true
-      Head Diameter: 0.2
-      Head Length: 0.2
-      Length: 0.2
-      Line Style: Billboards
-      Line Width: 0.035
-      Name: Local Plan
-      Offset:
-        X: 0
-        Y: 0
-        Z: 0.03
-      Pose Color: 255; 85; 255
-      Pose Style: None
-      Radius: 0.02
-      Shaft Diameter: 0.1
-      Shaft Length: 0.1
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /local_plan
-      Value: true
-    - Class: rviz_default_plugins/MarkerArray
-      Enabled: true
-      Name: Safe Goal Projection Markers
-      Namespaces:
-        {}
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /goal_projection_markers
-      Value: true
-    - Class: rviz_default_plugins/TF
-      Enabled: false
-      Frame Timeout: 15
-      Frames:
-        All Enabled: false
-        base_footprint:
-          Value: true
-        base_link:
-          Value: true
-        fl_steering_wheel_link:
-          Value: false
-        fl_wheel_link:
-          Value: false
-        fr_steering_wheel_link:
-          Value: false
-        fr_wheel_link:
-          Value: false
-        imu_link:
-          Value: false
-        laser_link:
-          Value: false
-        lidar_link:
-          Value: true
-        lidar_odom:
-          Value: false
-        livox_frame:
-          Value: false
-        map:
-          Value: true
-        odom:
-          Value: true
-        rl_steering_wheel_link:
-          Value: false
-        rl_wheel_link:
-          Value: false
-        rr_steering_wheel_link:
-          Value: false
-        rr_wheel_link:
-          Value: false
-      Marker Scale: 0.35
-      Name: "[Debug] TF Tree (Axes)"
-      Show Arrows: false
-      Show Axes: true
-      Show Names: true
-      Update Interval: 0
-      Value: false
-    - Alpha: 0.25
-      Class: rviz_default_plugins/Map
-      Color Scheme: costmap
-      Draw Behind: false
-      Enabled: false
-      Name: "[Debug] Global Costmap"
-      Topic:
-        Depth: 1
-        Durability Policy: Transient Local
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /global_costmap/costmap
-      Update Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /global_costmap/costmap_updates
-      Use Timestamp: false
-      Value: false
-    - Alpha: 0.25
-      Class: rviz_default_plugins/Map
-      Color Scheme: costmap
-      Draw Behind: false
-      Enabled: false
-      Name: "[Debug] Local Costmap"
-      Topic:
-        Depth: 1
-        Durability Policy: Transient Local
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /local_costmap/costmap
-      Update Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /local_costmap/costmap_updates
-      Use Timestamp: false
-      Value: false
-    - Alpha: 0.8
-      Autocompute Intensity Bounds: true
-      Autocompute Value Bounds:
-        Max Value: 1.89
-        Min Value: -0.31
+      fr_steering_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Axis: Z
-      Channel Name: intensity
-      Class: rviz_default_plugins/PointCloud2
-      Color: 255; 255; 255
-      Color Transformer: AxisColor
-      Decay Time: 0
-      Enabled: false
-      Invert Rainbow: false
-      Name: "[Debug] 3D Obstacles PointCloud"
-      Position Transformer: XYZ
-      Selectable: false
-      Size (Pixels): 3
-      Size (m): 0.05
-      Style: Points
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Value: /segmentation/obstacle
-      Use Fixed Frame: true
-      Use rainbow: true
-      Value: false
-    - Alpha: 0.9
-      Autocompute Intensity Bounds: true
-      Autocompute Value Bounds:
-        Max Value: 10
-        Min Value: -10
+      fr_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Axis: Z
-      Channel Name: intensity
-      Class: rviz_default_plugins/PointCloud2
-      Color: 255; 215; 0
-      Color Transformer: FlatColor
-      Decay Time: 0
-      Enabled: false
-      Invert Rainbow: false
-      Name: "[Debug] FAST-LIO Cloud Registered"
-      Position Transformer: XYZ
-      Selectable: false
-      Size (Pixels): 3
-      Size (m): 0.03
-      Style: Points
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Value: /cloud_registered
-      Use Fixed Frame: true
-      Use rainbow: false
-      Value: false
-    - Alpha: 1
-      Axes Length: 0.6
-      Axes Radius: 0.04
-      Class: rviz_default_plugins/PoseWithCovariance
-      Color: 204; 41; 204
-      Covariance:
-        Orientation:
-          Alpha: 0.5
-          Color: 255; 255; 127
-          Color Style: Unique
-          Frame: Local
-          Offset: 1
-          Scale: 1
-          Value: true
-        Position:
-          Alpha: 0.3
-          Color: 204; 51; 204
-          Scale: 1
-          Value: true
+      imu_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
         Value: true
-      Enabled: false
-      Head Length: 0.12
-      Head Radius: 0.1
-      Name: "[Debug] AMCL Pose"
-      Shaft Length: 0.4
-      Shaft Radius: 0.02
-      Shape: Arrow
-      Topic:
-        Depth: 1
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /amcl_pose
-      Value: false
-    - Alpha: 0.6
-      Arrow Length: 0.25
-      Axes Length: 0.25
-      Axes Radius: 0.008
-      Class: rviz_default_plugins/PoseArray
-      Color: 0; 180; 0
-      Enabled: false
-      Head Length: 0.1
-      Head Radius: 0.08
-      Name: "[Debug] Particle Cloud"
-      Shaft Length: 0.3
-      Shaft Radius: 0.015
-      Shape: Arrow (Flat)
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        Filter size: 10
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /particle_cloud
-      Value: false
+      laser_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      lidar_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      livox_frame:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rl_steering_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rl_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rr_steering_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+      rr_wheel_link:
+        Alpha: 1
+        Show Axes: false
+        Show Trail: false
+        Value: true
+    Mass Properties:
+      Inertia: false
+      Mass: false
+    Name: RobotModel
+    TF Prefix: ''
+    Update Interval: 0
+    Value: true
+    Visual Enabled: true
+  - Class: rviz_default_plugins/PointCloud2
+    Name: Realtime Mid360 PointCloud
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /livox/lidar/pointcloud
+    Style: Points
+    Size (m): 0.025
+    Size (Pixels): 3
+    Color Transformer: FlatColor
+    Color: 0; 125; 255
+    Alpha: 1.0
+    Decay Time: 0
+    Use Fixed Frame: true
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Safe Goal Projection Markers
+    Enabled: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /goal_projection_markers
+    Value: true
   Enabled: true
   Global Options:
-    Background Color: 250; 250; 250
+    Background Color: 255; 253; 224
     Fixed Frame: map
     Frame Rate: 30
   Name: root
   Tools:
-    - Class: rviz_default_plugins/MoveCamera
-    - Class: rviz_default_plugins/Select
-    - Class: rviz_default_plugins/SetInitialPose
-      Covariance x: 0.25
-      Covariance y: 0.25
-      Covariance yaw: 0.06853891909122467
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /initialpose
-    - Class: nav2_rviz_plugins/GoalTool
-    - Class: rviz_default_plugins/PublishPoint
-      Single click: true
-      Topic:
-        Depth: 5
-        Durability Policy: Volatile
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Value: /clicked_point
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/Select
+  - Class: rviz_default_plugins/SetInitialPose
+    Covariance x: 0.25
+    Covariance y: 0.25
+    Covariance yaw: 0.06853891909122467
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /initialpose
+  - Class: nav2_rviz_plugins/GoalTool
+  - Class: rviz_default_plugins/PublishPoint
+    Single click: true
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /clicked_point
   Transformation:
     Current:
       Class: rviz_default_plugins/TF
@@ -659,7 +310,7 @@ Visualization Manager:
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz_default_plugins)
       Yaw: 3.14159
-    Saved: ~
+    Saved: null
 Window Geometry:
   Displays:
     collapsed: false

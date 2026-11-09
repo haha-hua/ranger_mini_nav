@@ -12,7 +12,7 @@ install(PROGRAMS
   scripts/odom_relay.py
   scripts/save_map.py
   scripts/goal_safe_projector.py
-  scripts/laser_wall_cubes.py
+  scripts/fuel_visualizer.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
