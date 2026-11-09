@@ -193,8 +193,7 @@ Visualization Manager:
       Axis: Z
       Channel Name: intensity
       Class: rviz_default_plugins/PointCloud2
-      Color: 145; 95; 195
-      Color Transformer: FlatColor
+      Color Transformer: RGB8
       Decay Time: 0
       Enabled: true
       Invert Rainbow: false
@@ -202,7 +201,7 @@ Visualization Manager:
       Max Intensity: 4096
       Min Color: 0; 0; 0
       Min Intensity: 0
-      Name: 3D Obstacle Walls (Solid Violet)
+      Name: 3D Obstacle Walls (Blue-to-Purple Gradient)
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3

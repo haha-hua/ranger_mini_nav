@@ -1,49 +1,50 @@
 #!/usr/bin/env python3
-"""3D 障碍物实体厚墙累积节点 (Obstacle Wall Accumulator).
+"""3D 障碍物立体厚墙挤出节点 (方案2: 2.5D Elevation Extrusion from OccupancyGrid).
 
-功能:
-1. 订阅激光地面分割后的真实障碍物点云 (/segmentation/obstacle);
-2. 通过 TF 实时变换至 map 全局坐标系;
-3. 进行高度过滤与空间 3D 体素化网格 (Voxel Grid) 聚合, 自动去重并剔除噪声;
-4. 随着自主探索建图与导航, 将激光扫描打到的所有障碍物完整持久化保留并实时更新;
-5. 持续发布全局 3D 障碍物厚墙点云 (/obstacles_wall_cloud), 配合 RViz 的 Boxes 立体方块渲染,
-   呈现出如同真实砖墙/建筑实体一样的厚实紫色墙壁效果 (汇报级学术视觉 UI).
+核心优势:
+1. 基于 SLAM/高精地图已确认的栅格地图 (/map), 走过的地方永久保存, 绝不丢失;
+2. 未探索区域为未知状态 (-1), 绝不提前冒出假墙;
+3. 彻底避免雷达单帧抖动与车身自遮挡引起的放射状假射线;
+4. 墙体具有立体厚度 (Boxes 方块体素积木), 沿高度 Z 轴从最底部的科技蓝平滑渐变到顶部的魅影紫;
+5. 算法极轻量, 每次地图更新时毫秒级向量化生成, 占用极低 CPU / GPU。
 """
 
 import os
-import math
+import struct
 import numpy as np
+
 import rclpy
 from rclpy.node import Node
-from sensor_msgs.msg import PointCloud2
+from rclpy.qos import (
+    QoSProfile,
+    QoSDurabilityPolicy,
+    QoSReliabilityPolicy,
+    QoSHistoryPolicy
+)
+from nav_msgs.msg import OccupancyGrid
+from sensor_msgs.msg import PointCloud2, PointField
+from std_msgs.msg import Header
 import sensor_msgs_py.point_cloud2 as pc2
-from tf2_ros import Buffer, TransformListener
-import tf2_geometry_msgs
 
 
-def quaternion_to_matrix(q, t):
-    """将四元数 (x, y, z, w) 和平移 (x, y, z) 转换为 4x4 变换矩阵."""
-    x, y, z, w = q.x, q.y, q.z, q.w
-    tx, ty, tz = t.x, t.y, t.z
+def pack_rgb_to_float(r, g, b):
+    """将 (r, g, b) 打包为 ROS PointCloud2 标准 float32 格式 (0x00RRGGBB)."""
+    rgb_int = (int(r) << 16) | (int(g) << 8) | int(b)
+    return struct.unpack('f', struct.pack('I', rgb_int))[0]
 
-    r00 = 1.0 - 2.0 * (y * y + z * z)
-    r01 = 2.0 * (x * y - z * w)
-    r02 = 2.0 * (x * z + y * w)
 
-    r10 = 2.0 * (x * y + z * w)
-    r11 = 1.0 - 2.0 * (x * x + z * z)
-    r12 = 2.0 * (y * z - x * w)
-
-    r20 = 2.0 * (x * z - y * w)
-    r21 = 2.0 * (y * z + x * w)
-    r22 = 1.0 - 2.0 * (x * x + y * y)
-
-    return np.array([
-        [r00, r01, r02, tx],
-        [r10, r11, r12, ty],
-        [r20, r21, r22, tz],
-        [0.0, 0.0, 0.0, 1.0]
-    ], dtype=np.float32)
+def get_blue_to_purple_gradient_float(z, z_min=0.05, z_max=1.80):
+    """
+    高度渐变色映射:
+    z_min (最底部): 纯净科技湛蓝 -> (25, 75, 245)
+    中间过渡: 蓝紫 -> 靛青紫 -> 紫罗兰
+    z_max (最顶部): 高贵优雅魅影紫 -> (180, 25, 220)
+    """
+    t = float(np.clip((z - z_min) / max(z_max - z_min, 1e-4), 0.0, 1.0))
+    r = int(25 + t * (180 - 25))
+    g = int(75 + t * (25 - 75))
+    b = int(245 + t * (220 - 245))
+    return pack_rgb_to_float(r, g, b)
 
 
 class ObstacleWallAccumulator(Node):
@@ -53,66 +54,77 @@ class ObstacleWallAccumulator(Node):
         # 参数配置
         self.declare_parameter('map_frame', 'map')
         self.declare_parameter('mode', 'mapping')
-        self.declare_parameter('obstacle_topic', '/segmentation/obstacle')
+        self.declare_parameter('map_topic', '/map')
         self.declare_parameter('wall_topic', '/obstacles_wall_cloud')
-        self.declare_parameter('voxel_size', 0.10)          # 体素方块尺寸 (米)
-        self.declare_parameter('min_z', 0.10)               # 最低高度过滤 (剔除残余地面)
-        self.declare_parameter('max_z', 1.80)               # 最高高度过滤 (天花板过滤)
+        self.declare_parameter('min_z', 0.05)               # 墙底起始高度 (米)
+        self.declare_parameter('max_z', 1.80)               # 墙顶终止高度 (米)
+        self.declare_parameter('voxel_step', 0.10)          # 垂直高度分层步长 (米)
         self.declare_parameter('pcd_init_path', '')         # 可选的已有 PCD 预加载路径
 
         self.map_frame = self.get_parameter('map_frame').value
         self.mode = str(self.get_parameter('mode').value).lower()
-        self.obstacle_topic = self.get_parameter('obstacle_topic').value
+        self.map_topic = self.get_parameter('map_topic').value
         self.wall_topic = self.get_parameter('wall_topic').value
-        self.voxel_size = float(self.get_parameter('voxel_size').value)
         self.min_z = float(self.get_parameter('min_z').value)
         self.max_z = float(self.get_parameter('max_z').value)
+        self.voxel_step = float(self.get_parameter('voxel_step').value)
         pcd_path = self.get_parameter('pcd_init_path').value
 
-        # TF 监听器
-        self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # 预计算高度层级与各层对应的蓝紫渐变色
+        self.z_levels = np.arange(self.min_z, self.max_z + 0.001, self.voxel_step, dtype=np.float32)
+        self.z_rgb_floats = [get_blue_to_purple_gradient_float(z, self.min_z, self.max_z) for z in self.z_levels]
 
-        # 障碍物体素空间集合: key 为 (vx, vy, vz) 整数元组, 保持唯一与常数级内存
-        self.voxel_set = set()
-        self.wall_points = []
+        # PointCloud2 字段定义: x, y, z, rgb
+        self.pc_fields = [
+            PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+            PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+            PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+            PointField(name='rgb', offset=12, datatype=PointField.FLOAT32, count=1),
+        ]
 
-        # 严格区分模式:
-        # 在 mapping (无图建图探索) 模式下, 必须绝对从零开始, 严禁预加载任何先验地图!
-        # 只有在非 mapping (如 nav 导航模式) 下, 才允许载入已有地图作为底图
+        # 缓存当前构建好的点云消息
+        self.cached_cloud_msg = None
+
+        # 1. 发布 3D 渐变立体厚墙点云
+        self.pub_wall = self.create_publisher(PointCloud2, self.wall_topic, 1)
+
+        # 2. 严格区分模式:
+        # 在 mapping 探索建图模式下, 必须绝对从零开始, 严禁预加载任何先验地图!
+        # 在 nav 纯导航模式下, 允许预载入已有 PCD 作为立体底模
         if self.mode != 'mapping' and pcd_path and os.path.isfile(pcd_path):
             self.preload_pcd(pcd_path)
         else:
-            self.get_logger().info("建图探索模式 (mapping): 初始状态完全空白, 随着雷达实时探测从无到有构建厚墙!")
+            self.get_logger().info("建图探索模式 (mapping): 随着 2D SLAM 地图实时探索, 增量构建并永久保留立体厚墙!")
 
-        # 订阅障碍物点云
-        self.sub_obstacle = self.create_subscription(
-            PointCloud2,
-            self.obstacle_topic,
-            self.obstacle_callback,
-            10
+        # 3. 订阅 /map (nav_msgs/OccupancyGrid)
+        map_sub_qos = QoSProfile(
+            history=QoSHistoryPolicy.KEEP_LAST,
+            depth=1,
+            reliability=QoSReliabilityPolicy.RELIABLE,
+            durability=QoSDurabilityPolicy.VOLATILE
+        )
+        self.sub_map = self.create_subscription(
+            OccupancyGrid,
+            self.map_topic,
+            self.map_callback,
+            map_sub_qos
         )
 
-        # 发布累积的 3D 厚墙点云
-        self.pub_wall = self.create_publisher(PointCloud2, self.wall_topic, 1)
-
-        # 5Hz 定时器发布最新的累积墙体 (低频高效)
-        self.timer = self.create_timer(0.2, self.publish_wall_cloud)
+        # 4. 定时器: 1Hz 持续广播最新立体墙点云 (供新打开的 RViz 或网络订阅端接收)
+        self.timer = self.create_timer(1.0, self.timer_publish_callback)
 
         self.get_logger().info(
-            f"ObstacleWallAccumulator 已启动: 订阅 {self.obstacle_topic}, "
-            f"体素分辨率 {self.voxel_size:.2f}m, 发布至 {self.wall_topic}"
+            f"ObstacleWallAccumulator (方案2: 2.5D 高度挤出与蓝紫渐变) 已就绪! "
+            f"高度 [{self.min_z:.2f}m ~ {self.max_z:.2f}m], 发布至 {self.wall_topic}"
         )
 
     def preload_pcd(self, pcd_path):
-        """预先载入已有 3D PCD 地图并提取厚墙体素 (支持二进制与 ASCII PCD)."""
+        """nav 导航模式下从已有 PCD 提取墙体并生成渐变色."""
         try:
             with open(pcd_path, 'rb') as f:
-                header = []
                 data_type = b'binary'
                 while True:
                     line = f.readline()
-                    header.append(line)
                     if line.startswith(b'DATA'):
                         parts = line.split()
                         if len(parts) >= 2:
@@ -121,7 +133,6 @@ class ObstacleWallAccumulator(Node):
 
                 if data_type == b'binary':
                     raw = f.read()
-                    # 每个点 8 个 float32 (x, y, z, intensity, normal_x, normal_y, normal_z, curvature)
                     arr = np.frombuffer(raw, dtype=np.float32).reshape(-1, 8)
                     pts = arr[:, :3]
                 else:
@@ -135,80 +146,75 @@ class ObstacleWallAccumulator(Node):
                                 pass
                     pts = np.array(pts_list, dtype=np.float32)
 
+            # 过滤高度
             h_mask = (pts[:, 2] >= self.min_z) & (pts[:, 2] <= self.max_z)
             wall_pts = pts[h_mask]
-            self.add_points(wall_pts)
-            self.get_logger().info(f"成功从 PCD 预载入 {len(self.voxel_set)} 个墙体体素!")
+
+            # 体素降采样 (0.10m)
+            vox = np.floor(wall_pts / 0.10).astype(np.int32)
+            _, idx = np.unique(vox, axis=0, return_index=True)
+            sampled = wall_pts[idx]
+
+            points = []
+            for p in sampled:
+                rgb_f = get_blue_to_purple_gradient_float(p[2], self.min_z, self.max_z)
+                points.append([p[0], p[1], p[2], rgb_f])
+
+            header = Header()
+            header.stamp = self.get_clock().now().to_msg()
+            header.frame_id = self.map_frame
+            self.cached_cloud_msg = pc2.create_cloud(header, self.pc_fields, points)
+            self.pub_wall.publish(self.cached_cloud_msg)
+            self.get_logger().info(f"成功从 PCD 预载入 {len(points)} 个蓝紫渐变墙体点!")
         except Exception as e:
             self.get_logger().warn(f"预载入 PCD 失败: {e}")
 
-    def obstacle_callback(self, msg: PointCloud2):
-        """处理最新一帧雷达障碍物点云."""
-        try:
-            # 查找从 msg.header.frame_id 到 map 的位姿变换
-            tf = self.tf_buffer.lookup_transform(
-                self.map_frame,
-                msg.header.frame_id,
-                rclpy.time.Time()
-            )
-        except Exception:
+    def map_callback(self, msg: OccupancyGrid):
+        """接收最新占用栅格地图, 进行 2.5D 高度挤出与蓝紫渐变渲染."""
+        w, h = msg.info.width, msg.info.height
+        if w <= 0 or h <= 0:
             return
 
-        # 快速提取 (N, 3) numpy 数组
-        raw_pts = pc2.read_points_numpy(msg, field_names=('x', 'y', 'z'))
-        if raw_pts.size == 0:
+        grid = np.array(msg.data, dtype=np.int8).reshape((h, w))
+        res = msg.info.resolution
+        origin_x = msg.info.origin.position.x
+        origin_y = msg.info.origin.position.y
+
+        # 提取已确认的障碍物栅格 (grid >= 65, 杜绝未探索未知 -1 与自由走廊 0)
+        occ_y, occ_x = np.where(grid >= 65)
+        if len(occ_x) == 0:
             return
 
-        # 滤除 NaN 与 Inf
-        valid_mask = np.isfinite(raw_pts).all(axis=1)
-        pts = raw_pts[valid_mask]
-        if pts.shape[0] == 0:
+        # 计算每个栅格的中心世界坐标
+        wx = origin_x + (occ_x + 0.5) * res
+        wy = origin_y + (occ_y + 0.5) * res
+        num_cells = len(wx)
+
+        # 向量化构建多层立体体素柱:
+        # 对于每个 (wx, wy), 在垂直高度 z_levels 上各生成一个点
+        # 并赋予由浅蓝渐变至魅影紫的 RGB 色彩
+        points = []
+        for i in range(num_cells):
+            x_val = float(wx[i])
+            y_val = float(wy[i])
+            for z_val, rgb_f in zip(self.z_levels, self.z_rgb_floats):
+                points.append([x_val, y_val, float(z_val), rgb_f])
+
+        if not points:
             return
 
-        # 计算 4x4 变换矩阵
-        mat = quaternion_to_matrix(tf.transform.rotation, tf.transform.translation)
-
-        # 矩阵变换到 map 全局坐标系
-        pts_map = np.dot(pts, mat[:3, :3].T) + mat[:3, 3]
-
-        # 高度阈值过滤 (确保不误录残存地面与上方天花板)
-        h_mask = (pts_map[:, 2] >= self.min_z) & (pts_map[:, 2] <= self.max_z)
-        valid_pts = pts_map[h_mask]
-        if valid_pts.shape[0] == 0:
-            return
-
-        self.add_points(valid_pts)
-
-    def add_points(self, pts: np.ndarray):
-        """将点集合并至全局体素集合, 实现持久化厚墙累积."""
-        inv_v = 1.0 / self.voxel_size
-        coords = np.floor(pts * inv_v).astype(np.int32)
-        unique_coords = np.unique(coords, axis=0)
-
-        for c in unique_coords:
-            key = (int(c[0]), int(c[1]), int(c[2]))
-            if key not in self.voxel_set:
-                self.voxel_set.add(key)
-                center_pt = (
-                    (c[0] + 0.5) * self.voxel_size,
-                    (c[1] + 0.5) * self.voxel_size,
-                    (c[2] + 0.5) * self.voxel_size,
-                )
-                self.wall_points.append(center_pt)
-
-    def publish_wall_cloud(self):
-        """定时发布全局累积的 3D 实体厚墙点云."""
-        if not self.wall_points:
-            return
-
-        # 构建 PointCloud2 消息
-        pts_arr = np.array(self.wall_points, dtype=np.float32)
-        header = PointCloud2().header
+        header = Header()
         header.stamp = self.get_clock().now().to_msg()
         header.frame_id = self.map_frame
 
-        cloud_msg = pc2.create_cloud_xyz32(header, pts_arr)
-        self.pub_wall.publish(cloud_msg)
+        self.cached_cloud_msg = pc2.create_cloud(header, self.pc_fields, points)
+        self.pub_wall.publish(self.cached_cloud_msg)
+
+    def timer_publish_callback(self):
+        """低频定时刷新最新墙体点云."""
+        if self.cached_cloud_msg is not None:
+            self.cached_cloud_msg.header.stamp = self.get_clock().now().to_msg()
+            self.pub_wall.publish(self.cached_cloud_msg)
 
 
 def main(args=None):
