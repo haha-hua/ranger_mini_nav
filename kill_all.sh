@@ -27,7 +27,9 @@ pkill -9 -f "waypoint_follower" 2>/dev/null || true
 pkill -9 -f "map_server" 2>/dev/null || true
 pkill -9 -f "async_slam_toolbox_node" 2>/dev/null || true
 
-# 4. 强力终止雷达感知与定位进程
+# 4. 强力终止雷达驱动与感知定位进程
+pkill -9 -f "livox_ros_driver2_node" 2>/dev/null || true
+pkill -9 -f "ranger_base_node" 2>/dev/null || true
 pkill -9 -f "fastlio_mapping" 2>/dev/null || true
 pkill -9 -f "icp_registration_node" 2>/dev/null || true
 pkill -9 -f "ground_segmentation_node" 2>/dev/null || true
@@ -44,19 +46,23 @@ pkill -9 -f "rviz2" 2>/dev/null || true
 pkill -9 -f "odom_relay.py" 2>/dev/null || true
 pkill -9 -f "goal_safe_projector.py" 2>/dev/null || true
 pkill -9 -f "obstacle_wall_accumulator.py" 2>/dev/null || true
+pkill -9 -f "pointcloud_ground_filter.py" 2>/dev/null || true
 pkill -9 -f "sim_base_node.py" 2>/dev/null || true
 
 # 6. 兜底清理所有 ros2 launch 进程
 pkill -9 -f "ros2 launch" 2>/dev/null || true
 pkill -9 -f "ros2-daemon" 2>/dev/null || true
 
+# 清理强制终止可能遗留的 FastDDS 共享内存文件，防止后续 RPC 通信异常
+find /dev/shm -maxdepth 1 -user "$USER" -name 'fastrtps_*' -delete 2>/dev/null || true
+
 sleep 0.5
 
 # 7. 检查确认 (仅检查当前用户)
-REMAINING=$(ps -u "$USER" -o pid,comm,args | grep -E "ign|gz|ranger|rviz|fastlio|slam|nav2|lifecycle_manager|ros2" | grep -v grep | wc -l)
+REMAINING=$(ps -u "$USER" -o pid,comm,args | grep -E "ign|gz|ranger|livox|rviz|fastlio|slam|nav2|lifecycle_manager|ros2" | grep -v grep | wc -l)
 if [ "$REMAINING" -eq 0 ]; then
-    echo "✓ 清理完毕！所有 ROS 2 与 Gazebo 进程已彻底关闭，环境已完全重置。"
+    echo "✓ 清理完毕！所有 ROS 2、硬件驱动与 Gazebo 进程已彻底关闭，环境已完全重置。"
 else
     echo "⚠ 注意：仍有 $REMAINING 个相关进程未退出，请检查："
-    ps -u "$USER" -o pid,comm,args | grep -E "ign|gz|ranger|rviz|fastlio|slam|nav2|lifecycle_manager|ros2" | grep -v grep
+    ps -u "$USER" -o pid,comm,args | grep -E "ign|gz|ranger|livox|rviz|fastlio|slam|nav2|lifecycle_manager|ros2" | grep -v grep
 fi

@@ -61,7 +61,18 @@ def main():
     except Exception as e:
         print(f"  [ERROR] 保存 2D 地图出错: {e}")
 
-    # 3. 结果汇总
+    # 3. 确保 install 目录下的软链接同步指向最新地图文件
+    install_maps_dir = os.path.join(
+        pkg_share, 'ros2_ws', 'install', 'ranger_nav', 'share', 'ranger_nav', 'maps'
+    )
+    if os.path.isdir(install_maps_dir):
+        for fname in ('ranger_map.pcd', 'ranger_map.yaml', 'ranger_map.pgm'):
+            src_f = os.path.join(maps_dir, fname)
+            dst_f = os.path.join(install_maps_dir, fname)
+            if os.path.exists(src_f) and not os.path.exists(dst_f):
+                os.symlink(src_f, dst_f)
+
+    # 4. 结果汇总
     print("\n" + "=" * 60)
     print("地图保存结果检查:")
     yaml_file = f"{grid_prefix}.yaml"

@@ -184,13 +184,22 @@ void RangerROSMessenger::PublishStateToROS() {
   auto state = robot_->GetRobotState();
   auto actuator_state = robot_->GetActuatorState();
 
-  // update odometry
+  // update odometry (guard against zero/negative dt on clock adjustments to prevent boost::odeint abort)
   {
     double dt = (current_time_ - last_time_).seconds();
-    UpdateOdometry(state.motion_state.linear_velocity,
-                   state.motion_state.angular_velocity,
-                   state.motion_state.steering_angle, dt);
-    last_time_ = current_time_;
+    if (dt > 1e-4 && dt < 1.0) {
+      try {
+        UpdateOdometry(state.motion_state.linear_velocity,
+                       state.motion_state.angular_velocity,
+                       state.motion_state.steering_angle, dt);
+      } catch (const std::exception& e) {
+        RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 2000,
+                             "UpdateOdometry exception ignored: %s", e.what());
+      }
+      last_time_ = current_time_;
+    } else if (dt < 0.0 || dt >= 1.0) {
+      last_time_ = current_time_;
+    }
   }
 
   // publish system state
@@ -406,8 +415,10 @@ void RangerROSMessenger::TwistCmdCallback(geometry_msgs::msg::Twist::SharedPtr m
     }
   } else {
     steer_cmd = CalculateSteeringAngle(*msg, radius);
-    // Use minimum turn radius to switch between dual ackerman and spinning mode
-    if (radius < robot_params_.min_turn_radius) {
+    // Only switch to in-place SPINNING mode when linear.x is near zero (< 0.04 m/s).
+    // When driving forward/backward (|linear.x| >= 0.04 m/s), stay in DUAL_ACKERMAN
+    // and clamp steering to max_steer_angle_ackermann so forward speed never drops to 0!
+    if (std::abs(msg->linear.x) < 0.04 && std::abs(msg->angular.z) > 1e-3) {
       motion_mode_ = MotionState::MOTION_MODE_SPINNING;
       robot_->SetMotionMode(MotionState::MOTION_MODE_SPINNING);
     } else {

@@ -35,6 +35,8 @@ def generate_launch_description():
         executable='ranger_base_node',
         output='screen',
         emulate_tty=True,
+        respawn=True,
+        respawn_delay=1.0,
         parameters=[{
                 'use_sim_time': launch.substitutions.LaunchConfiguration('use_sim_time'),
                 'port_name': launch.substitutions.LaunchConfiguration('port_name'),                

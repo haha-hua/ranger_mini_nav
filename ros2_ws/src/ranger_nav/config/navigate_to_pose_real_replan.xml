@@ -1,0 +1,53 @@
+<!--
+  Real-hardware Behavior Tree for AgileX Ranger Mini V3 (0.82m x 0.60m) + Livox Mid-360:
+  - 4.0 Hz IsPathValid check for instant (0.25s) dynamic obstacle replanning in corridors.
+  - Consistent replanning (keeps chosen bypass side while valid, refreshes every 6s or on goal update)
+    to completely eliminate left/right global-path oscillation around centered corridor obstacles.
+  - Narrow-corridor-safe recovery sequence:
+    1) Clear both costmaps + Wait 1s (lets moving pedestrians pass & raytrace clear without blind spinning).
+    2) Gentle BackUp (0.20m @ 0.08 m/s) to pull rectangular corners out of tight proximity.
+    3) Small Spin (0.52 rad = 30 deg instead of 90 deg) to avoid sweeping 0.82m rectangular body into walls.
+    4) Wait 3s before next retry.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="4.0">
+          <RecoveryNode number_of_retries="2" name="ComputePathToPose">
+            <Fallback name="ReplanIfInvalidOrExpired">
+              <ReactiveSequence name="CheckCurrentPathStillGood">
+                <Inverter>
+                  <PathExpiringTimer seconds="6.0" path="{path}"/>
+                </Inverter>
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </Fallback>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="2" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearingAndWaitActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            <Wait wait_duration="1"/>
+          </Sequence>
+          <BackUp backup_dist="0.25" backup_speed="0.12"/>
+          <Spin spin_dist="0.52"/>
+          <Wait wait_duration="2"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

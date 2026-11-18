@@ -1,21 +1,21 @@
 Panels:
   - Class: rviz_common/Displays
-    Help Height: 100
+    Help Height: 138
     Name: Displays
     Property Tree Widget:
       Expanded:
         - /Global Options1
-        - /Map (Costmap Color)1
         - /RobotModel1
         - /Realtime Mid360 PointCloud1
+        - /3D PointCloud Map (15s Decay)1
+        - /3D PointCloud Map (15s Decay)1/Autocompute Value Bounds1
       Splitter Ratio: 0.5
-    Tree Height: 603
+    Tree Height: 686
   - Class: rviz_common/Selection
     Name: Selection
   - Class: rviz_common/Tool Properties
     Expanded:
       - /2D Pose Estimate1
-      - /2D Goal Pose1
     Name: Tool Properties
     Splitter Ratio: 0.5886790156364441
   - Class: rviz_common/Views
@@ -28,13 +28,13 @@ Panels:
 Visualization Manager:
   Class: ""
   Displays:
-    - Alpha: 0.6
+    - Alpha: 0.6000000238418579
       Cell Size: 1
       Class: rviz_default_plugins/Grid
       Color: 220; 222; 228
       Enabled: true
       Line Style:
-        Line Width: 0.015
+        Line Width: 0.014999999664723873
         Value: Lines
       Name: Grid (Subtle)
       Normal Cell Count: 0
@@ -46,7 +46,7 @@ Visualization Manager:
       Plane Cell Count: 30
       Reference Frame: <Fixed Frame>
       Value: true
-    - Alpha: 0.88
+    - Alpha: 0.25
       Class: rviz_default_plugins/Map
       Color Scheme: costmap
       Draw Behind: true
@@ -67,7 +67,7 @@ Visualization Manager:
         Value: /map_updates
       Use Timestamp: false
       Value: true
-    - Alpha: 1.0
+    - Alpha: 1
       Class: rviz_default_plugins/Map
       Color Scheme: map
       Draw Behind: true
@@ -87,7 +87,7 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /map_updates
       Use Timestamp: false
-      Value: true
+      Value: false
     - Alpha: 1
       Class: rviz_default_plugins/RobotModel
       Collision Enabled: false
@@ -110,7 +110,6 @@ Visualization Manager:
           Alpha: 1
           Show Axes: false
           Show Trail: false
-          Value: true
         base_link:
           Alpha: 1
           Show Axes: false
@@ -140,12 +139,10 @@ Visualization Manager:
           Alpha: 1
           Show Axes: false
           Show Trail: false
-          Value: true
         laser_link:
           Alpha: 1
           Show Axes: false
           Show Trail: false
-          Value: true
         lidar_link:
           Alpha: 1
           Show Axes: false
@@ -155,7 +152,6 @@ Visualization Manager:
           Alpha: 1
           Show Axes: false
           Show Trail: false
-          Value: true
         rl_steering_wheel_link:
           Alpha: 1
           Show Axes: false
@@ -184,7 +180,7 @@ Visualization Manager:
       Update Interval: 0
       Value: true
       Visual Enabled: true
-    - Alpha: 1.0
+    - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
         Max Value: 10
@@ -193,9 +189,10 @@ Visualization Manager:
       Axis: Z
       Channel Name: intensity
       Class: rviz_default_plugins/PointCloud2
+      Color: 255; 255; 255
       Color Transformer: RGB8
       Decay Time: 0
-      Enabled: true
+      Enabled: false
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Max Intensity: 4096
@@ -205,7 +202,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3
-      Size (m): 0.10
+      Size (m): 0.10000000149011612
       Style: Boxes
       Topic:
         Depth: 5
@@ -216,8 +213,8 @@ Visualization Manager:
         Value: /obstacles_wall_cloud
       Use Fixed Frame: true
       Use rainbow: false
-      Value: true
-    - Alpha: 1.0
+      Value: false
+    - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
         Max Value: 10
@@ -229,7 +226,7 @@ Visualization Manager:
       Color: 0; 125; 255
       Color Transformer: FlatColor
       Decay Time: 0
-      Enabled: true
+      Enabled: false
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Max Intensity: 4096
@@ -239,7 +236,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3
-      Size (m): 0.025
+      Size (m): 0.02500000037252903
       Style: Points
       Topic:
         Depth: 5
@@ -250,8 +247,8 @@ Visualization Manager:
         Value: /livox/lidar/pointcloud
       Use Fixed Frame: true
       Use rainbow: false
-      Value: true
-    - Alpha: 0.9
+      Value: false
+    - Alpha: 0.8999999761581421
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
         Max Value: 10
@@ -263,7 +260,7 @@ Visualization Manager:
       Color: 220; 45; 45
       Color Transformer: FlatColor
       Decay Time: 0
-      Enabled: true
+      Enabled: false
       Invert Rainbow: false
       Max Color: 255; 255; 255
       Max Intensity: 4096
@@ -273,7 +270,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3
-      Size (m): 0.025
+      Size (m): 0.02500000037252903
       Style: Points
       Topic:
         Depth: 5
@@ -284,11 +281,11 @@ Visualization Manager:
         Value: /scan
       Use Fixed Frame: true
       Use rainbow: false
-      Value: true
-    - Alpha: 0.45
+      Value: false
+    - Alpha: 0.44999998807907104
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 2.2
+        Max Value: 2.200000047683716
         Min Value: 0
         Value: true
       Axis: Z
@@ -307,7 +304,7 @@ Visualization Manager:
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3
-      Size (m): 0.022
+      Size (m): 0.02199999988079071
       Style: Points
       Topic:
         Depth: 1
@@ -324,21 +321,21 @@ Visualization Manager:
       Class: rviz_default_plugins/Path
       Color: 0; 65; 210
       Enabled: true
-      Head Diameter: 0.2
-      Head Length: 0.2
-      Length: 0.2
+      Head Diameter: 0.20000000298023224
+      Head Length: 0.20000000298023224
+      Length: 0.20000000298023224
       Line Style: Billboards
-      Line Width: 0.045
+      Line Width: 0.04500000178813934
       Name: Global Path
       Offset:
         X: 0
         Y: 0
-        Z: 0.02
+        Z: 0.019999999552965164
       Pose Color: 255; 85; 255
       Pose Style: None
-      Radius: 0.02
-      Shaft Diameter: 0.1
-      Shaft Length: 0.1
+      Radius: 0.019999999552965164
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -352,21 +349,21 @@ Visualization Manager:
       Class: rviz_default_plugins/Path
       Color: 0; 195; 245
       Enabled: true
-      Head Diameter: 0.2
-      Head Length: 0.2
-      Length: 0.2
+      Head Diameter: 0.20000000298023224
+      Head Length: 0.20000000298023224
+      Length: 0.20000000298023224
       Line Style: Billboards
-      Line Width: 0.035
+      Line Width: 0.03500000014901161
       Name: Local Plan
       Offset:
         X: 0
         Y: 0
-        Z: 0.03
+        Z: 0.029999999329447746
       Pose Color: 255; 85; 255
       Pose Style: None
-      Radius: 0.02
-      Shaft Diameter: 0.1
-      Shaft Length: 0.1
+      Radius: 0.019999999552965164
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -392,45 +389,13 @@ Visualization Manager:
       Frame Timeout: 15
       Frames:
         All Enabled: false
-        base_footprint:
-          Value: true
-        base_link:
-          Value: true
-        fl_steering_wheel_link:
-          Value: false
-        fl_wheel_link:
-          Value: false
-        fr_steering_wheel_link:
-          Value: false
-        fr_wheel_link:
-          Value: false
-        imu_link:
-          Value: false
-        laser_link:
-          Value: false
-        lidar_link:
-          Value: true
-        lidar_odom:
-          Value: false
-        livox_frame:
-          Value: false
-        map:
-          Value: true
-        odom:
-          Value: true
-        rl_steering_wheel_link:
-          Value: false
-        rl_wheel_link:
-          Value: false
-        rr_steering_wheel_link:
-          Value: false
-        rr_wheel_link:
-          Value: false
-      Marker Scale: 0.35
+      Marker Scale: 0.3499999940395355
       Name: "[Debug] TF Tree (Axes)"
       Show Arrows: false
       Show Axes: true
       Show Names: true
+      Tree:
+        {}
       Update Interval: 0
       Value: false
     - Alpha: 0.25
@@ -475,11 +440,11 @@ Visualization Manager:
         Value: /local_costmap/costmap_updates
       Use Timestamp: false
       Value: false
-    - Alpha: 0.8
+    - Alpha: 0.800000011920929
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 1.89
-        Min Value: -0.31
+        Max Value: 1.8899999856948853
+        Min Value: -0.3100000023841858
         Value: true
       Axis: Z
       Channel Name: intensity
@@ -489,11 +454,15 @@ Visualization Manager:
       Decay Time: 0
       Enabled: false
       Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
       Name: "[Debug] 3D Obstacles PointCloud"
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3
-      Size (m): 0.05
+      Size (m): 0.05000000074505806
       Style: Points
       Topic:
         Depth: 5
@@ -505,39 +474,43 @@ Visualization Manager:
       Use Fixed Frame: true
       Use rainbow: true
       Value: false
-    - Alpha: 0.9
+    - Alpha: 0.949999988079071
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 10
-        Min Value: -10
-        Value: true
+        Max Value: 1.75
+        Min Value: -0.30000001192092896
+        Value: false
       Axis: Z
       Channel Name: intensity
       Class: rviz_default_plugins/PointCloud2
       Color: 255; 215; 0
-      Color Transformer: FlatColor
-      Decay Time: 0
-      Enabled: false
+      Color Transformer: AxisColor
+      Decay Time: 15
+      Enabled: true
       Invert Rainbow: false
-      Name: "[Debug] FAST-LIO Cloud Registered"
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: 3D PointCloud Map (15s Decay)
       Position Transformer: XYZ
       Selectable: false
       Size (Pixels): 3
-      Size (m): 0.03
-      Style: Points
+      Size (m): 0.019999999552965164
+      Style: Flat Squares
       Topic:
         Depth: 5
         Durability Policy: Volatile
         Filter size: 10
         History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Value: /cloud_registered
-      Use Fixed Frame: true
-      Use rainbow: false
-      Value: false
+        Reliability Policy: Reliable
+        Value: /cloud_registered_no_ground
+      Use Fixed Frame: false
+      Use rainbow: true
+      Value: true
     - Alpha: 1
-      Axes Length: 0.6
-      Axes Radius: 0.04
+      Axes Length: 0.6000000238418579
+      Axes Radius: 0.03999999910593033
       Class: rviz_default_plugins/PoseWithCovariance
       Color: 204; 41; 204
       Covariance:
@@ -550,17 +523,17 @@ Visualization Manager:
           Scale: 1
           Value: true
         Position:
-          Alpha: 0.3
+          Alpha: 0.30000001192092896
           Color: 204; 51; 204
           Scale: 1
           Value: true
         Value: true
       Enabled: false
-      Head Length: 0.12
-      Head Radius: 0.1
+      Head Length: 0.11999999731779099
+      Head Radius: 0.10000000149011612
       Name: "[Debug] AMCL Pose"
-      Shaft Length: 0.4
-      Shaft Radius: 0.02
+      Shaft Length: 0.4000000059604645
+      Shaft Radius: 0.019999999552965164
       Shape: Arrow
       Topic:
         Depth: 1
@@ -570,18 +543,18 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /amcl_pose
       Value: false
-    - Alpha: 0.6
+    - Alpha: 0.6000000238418579
       Arrow Length: 0.25
       Axes Length: 0.25
-      Axes Radius: 0.008
+      Axes Radius: 0.00800000037997961
       Class: rviz_default_plugins/PoseArray
       Color: 0; 180; 0
       Enabled: false
-      Head Length: 0.1
-      Head Radius: 0.08
+      Head Length: 0.10000000149011612
+      Head Radius: 0.07999999821186066
       Name: "[Debug] Particle Cloud"
-      Shaft Length: 0.3
-      Shaft Radius: 0.015
+      Shaft Length: 0.30000001192092896
+      Shaft Radius: 0.014999999664723873
       Shape: Arrow (Flat)
       Topic:
         Depth: 5
@@ -626,25 +599,25 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 12.5
+      Distance: 18.05760955810547
       Enable Stereo Rendering:
-        Stereo Eye Separation: 0.06
+        Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
         X: 3.5
-        Y: 2.0
-        Z: 0.0
+        Y: 2
+        Z: 0
       Focal Shape Fixed Size: true
-      Focal Shape Size: 0.05
+      Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
-      Near Clip Distance: 0.01
-      Pitch: 0.785
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.9650000333786011
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz_default_plugins)
-      Yaw: 3.14159
+      Yaw: 3.6765918731689453
     Saved: ~
 Window Geometry:
   Displays:
@@ -654,7 +627,7 @@ Window Geometry:
   Hide Right Dock: true
   Navigation 2:
     collapsed: false
-  QMainWindow State: 000000ff00000000fd0000000100000000000003c0000005ecfc0200000005fb000000100044006900730070006c006100790073010000006e000003530000018200fffffffb0000001200530065006c0065006300740069006f006e00000001fc000000b0000000b000fffffffb0000001e0054006f006f006c002000500072006f00700065007200740069006500730000000207000000f3000000b000fffffffb0000000a005600690065007700730000000259000001710000013200fffffffb00000018004e0061007600690067006100740069006f006e0020003201000003cd0000028d0000021600ffffff000006e8000005ec00000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  QMainWindow State: 000000ff00000000fd0000000100000000000003c0000005ecfc0200000005fb000000100044006900730070006c006100790073010000006e000003a60000018200fffffffb0000001200530065006c0065006300740069006f006e00000001fc000000b0000000b000fffffffb0000001e0054006f006f006c002000500072006f00700065007200740069006500730000000207000000f3000000b000fffffffb0000000a005600690065007700730000000259000001710000013200fffffffb00000018004e0061007600690067006100740069006f006e0020003201000004200000023a0000023a00ffffff000006e8000005ec00000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Selection:
     collapsed: false
   Tool Properties:

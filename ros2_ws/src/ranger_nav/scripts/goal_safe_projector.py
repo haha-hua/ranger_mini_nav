@@ -44,6 +44,7 @@ class GoalSafeProjector(Node):
 
         self.costmap = None
         self.map_info = None
+        self.is_inflated_costmap = False
         self.latest_odom = None
 
         # TF 监听器
@@ -110,10 +111,11 @@ class GoalSafeProjector(Node):
         self.latest_odom = msg
 
     def costmap_cb(self, msg: OccupancyGrid):
-        if self.costmap is None:
+        if not self.is_inflated_costmap:
             self.get_logger().info('成功接收到全局代价地图 (/global_costmap/costmap)！')
         self.costmap = msg
         self.map_info = msg.info
+        self.is_inflated_costmap = True
 
     def map_cb(self, msg: OccupancyGrid):
         if self.costmap is None:
@@ -121,6 +123,7 @@ class GoalSafeProjector(Node):
                 self.get_logger().info('成功接收到静态/SLAM地图 (/map)！')
             self.costmap = msg
             self.map_info = msg.info
+            self.is_inflated_costmap = False
 
     def get_robot_pose(self):
         try:
@@ -166,7 +169,9 @@ class GoalSafeProjector(Node):
     def is_circle_free(self, cx, cy, radius_m):
         """检查以 (cx, cy) 为中心、radius_m 为半径的区域是否无致命障碍."""
         res = self.map_info.resolution
-        cell_r = int(math.ceil(radius_m / res))
+        # 若使用的是 /global_costmap/costmap，c >= 99 已包含内切圆膨胀，避免二次叠加半径误杀窄道目标
+        eff_r = res if self.is_inflated_costmap else radius_m
+        cell_r = int(math.ceil(eff_r / res))
         mx, my = self.world_to_map(cx, cy)
         if mx is None:
             return False

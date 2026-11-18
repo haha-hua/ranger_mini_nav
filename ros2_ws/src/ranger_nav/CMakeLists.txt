@@ -13,6 +13,7 @@ install(PROGRAMS
   scripts/save_map.py
   scripts/goal_safe_projector.py
   scripts/obstacle_wall_accumulator.py
+  scripts/pointcloud_ground_filter.py
   DESTINATION lib/${PROJECT_NAME})
 
 ament_package()
