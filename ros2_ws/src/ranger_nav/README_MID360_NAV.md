@@ -137,7 +137,7 @@ ros2 run ranger_nav send_goals.py
   - `config/fastlio_mid360_real.yaml`：3D 激光惯性里程计（`lidar_type: 1`）。
   - `config/segmentation_real.yaml`：地面分割 + `82×60cm` 矩形车身精准自滤除（`r_min: 0.22m`）。
   - `config/nav2_params_real.yaml`：`SmacPlanner2D` 全局规划 + `RotationShimController`（大角度原地自转对齐）+ `MPPIController`（`Ackermann` `min_turning_r: 0.48m` 匹配实车双阿克曼转向）。
-  - `config/navigate_to_pose_real_replan.xml`：`4.0 Hz IsPathValid` 一致性动态重规划与窄道安全恢复行为树。
+  - `config/navigate_to_pose_real_replan.xml`：路线1 事件触发重规划行为树（官方 `navigate_w_replanning_only_if_path_becomes_invalid` 模式：`5Hz IsPathValid + PathExpiringTimer 10s + GlobalUpdatedGoal`，仅路径被实际封锁/目标更新/过期才换路，无障碍零打断）与窄道安全恢复。
 
 ### 6.2 实车标准操作步骤
 

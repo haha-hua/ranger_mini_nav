@@ -162,6 +162,8 @@ controller_server:
       closed_loop: false
 
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
+      # 20Hz 热启动优化器即"前瞻锚点拼接"层: PathHandler 以最近点为锚保留前向 prune_distance=2.5m
+      # 参考窗口, 重规划换路时由热启动轨迹平滑过渡, 全程无速度中断
       time_steps: 30
       model_dt: 0.05
       batch_size: 800
@@ -252,7 +254,7 @@ local_costmap:
       # 尾部适度倒角 [-0.30, ±0.255] -> [-0.34, ±0.16] 避免斜入 80cm 窄门及 90cm T 字口倒车转弯尾角拖滞
       footprint: "[[0.395, 0.255], [0.395, -0.255], [-0.30, -0.255], [-0.34, -0.16], [-0.34, 0.16], [-0.30, 0.255]]"
       # 实车关闭 dynamic_layer (/scan_predicted): 实测真实办公室内桌腿/门框受 Mid-360 非重复扫描抖动影响会触发假性移动预测墙导致 MPPI 卡死;
-      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL (0.30s 极速衰减) + SmacPlanner2D 10Hz 重规划 + SpeedGovernor TTC 处理
+      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL (0.30s 极速衰减) + 事件触发重规划 (IsPathValid@5Hz, 仅在路径被实际封锁时换路) + SpeedGovernor TTC 处理
       plugins: ["stvl_layer", "inflation_layer"]
       # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
       # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
@@ -447,7 +449,10 @@ map_saver:
 
 planner_server:
   ros__parameters:
-    expected_planner_frequency: 10.0
+    # 事件触发重规划 (BT: IsPathValid@5Hz + PathExpiringTimer 10s + GlobalUpdatedGoal):
+    # 规划仅在 路径被实际封锁/目标更新/10s 过期 时发生, 不再按固定频率盲跑,
+    # 该值仅作日志参考, 不再代表连续重规划频率
+    expected_planner_frequency: 1.0
     use_sim_time: false
     planner_plugins: ["GridBased"]
     GridBased:
