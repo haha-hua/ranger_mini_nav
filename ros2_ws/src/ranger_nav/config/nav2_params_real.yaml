@@ -130,6 +130,7 @@ controller_server:
     min_theta_velocity_threshold: 0.001
     failure_tolerance: 0.3
     odom_topic: /odom
+    speed_limit_topic: "speed_limit"
     progress_checker_plugin: "progress_checker"
     goal_checker_plugins: ["general_goal_checker"]
     controller_plugins: ["FollowPath"]
@@ -137,173 +138,298 @@ controller_server:
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.18
-      movement_time_allowance: 8.0
+      movement_time_allowance: 5.0
 
     general_goal_checker:
       stateful: true
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25
-      yaw_goal_tolerance: 0.25
+      yaw_goal_tolerance: 3.14
 
     FollowPath:
       plugin: "nav2_rotation_shim_controller::RotationShimController"
       primary_controller: "nav2_mppi_controller::MPPIController"
-      angular_dist_threshold: 0.785
-      angular_disengage_threshold: 0.22
-      forward_sampling_distance: 0.50
-      rotate_to_heading_angular_vel: 0.45
-      max_angular_accel: 1.8
-      simulate_ahead_time: 0.5
-      rotate_to_goal_heading: true
+      # 适度提高原地旋转触发阈值至 0.85 rad (~49°) 与提前退出阈值 0.24 rad (~14°):
+      # <49° 斜入/小弯道一律由 MPPI 低速边前进边小幅度阿克曼转向, 避免窄道内误刹切 X 轮原地旋转;
+      # 同时保留 >49° 真急弯 (90° 窄 T 字口/大掉头) 的安全旋转脱困能力
+      angular_dist_threshold: 0.85
+      angular_disengage_threshold: 0.24
+      forward_sampling_distance: 0.48
+      rotate_to_heading_angular_vel: 1.05
+      max_angular_accel: 25.0
+      simulate_ahead_time: 0.66
+      rotate_to_goal_heading: false
+      closed_loop: false
 
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
-      time_steps: 36
+      time_steps: 30
       model_dt: 0.05
-      batch_size: 1000
+      batch_size: 800
       iteration_count: 1
-      prune_distance: 2.2
-      transform_tolerance: 0.35
-      temperature: 0.3
+      retry_attempt_limit: 3
+      prune_distance: 2.5
+      transform_tolerance: 0.50
+      temperature: 0.30
       gamma: 0.015
       motion_model: "Ackermann"
       AckermannConstraints:
-        min_turning_r: 0.48
+        min_turning_r: 0.45
       visualize: false
       regenerate_noises: false
       TrajectoryVisualizer:
         trajectory_step: 5
         time_step: 3
-      vx_max: 0.60
-      vx_min: -0.30
+      vx_max: 0.96
+      vx_min: -0.57
       vy_max: 0.0
-      wz_max: 1.2
-      ax_max: 1.0
-      ax_min: -1.2
+      wz_max: 2.75
+      ax_max: 1.5
+      ax_min: -1.8
       ay_max: 0.0
-      az_max: 2.0
-      vx_std: 0.28
+      az_max: 3.5
+      vx_std: 0.26
       vy_std: 0.0
-      wz_std: 0.35
+      wz_std: 0.46
       critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
       ConstraintCritic:
         enabled: true
         cost_weight: 4.0
       CostCritic:
         enabled: true
-        cost_weight: 2.2
-        critical_cost: 120.0
+        cost_weight: 2.0
+        critical_cost: 238.0
         consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 0.5
         inflation_layer_name: "inflation_layer"
       GoalCritic:
         enabled: true
-        cost_weight: 5.0
+        cost_weight: 6.5
         threshold_to_consider: 1.4
       GoalAngleCritic:
-        enabled: true
-        cost_weight: 3.0
+        enabled: false
+        cost_weight: 0.0
         threshold_to_consider: 0.5
       PathAlignCritic:
         enabled: true
-        cost_weight: 4.0
-        max_path_occupancy_ratio: 0.03
-        trajectory_point_step: 4
+        cost_weight: 6.5
+        max_path_occupancy_ratio: 0.06
+        trajectory_point_step: 3
         threshold_to_consider: 0.5
-        offset_from_furthest: 10
+        offset_from_furthest: 6
       PathFollowCritic:
         enabled: true
-        cost_weight: 8.0
-        offset_from_furthest: 8
-        threshold_to_consider: 1.4
+        cost_weight: 7.2
+        offset_from_furthest: 6
+        threshold_to_consider: 0.5
       PathAngleCritic:
         enabled: true
-        cost_weight: 2.0
+        cost_weight: 2.2
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
-        mode: 0
+        forward_preference: false
+        mode: 2
       PreferForwardCritic:
         enabled: true
-        cost_weight: 7.0
+        cost_weight: 2.2
         threshold_to_consider: 0.5
 
 local_costmap:
   local_costmap:
     ros__parameters:
-      update_frequency: 10.0
-      publish_frequency: 5.0
+      update_frequency: 20.0
+      publish_frequency: 10.0
       global_frame: odom
       robot_base_frame: base_link
+      transform_tolerance: 0.50
       use_sim_time: false
       rolling_window: true
       width: 5
       height: 5
       resolution: 0.05
-      # 实测车体 0.82m × 0.60m，扣除 0.05m 栅格离散化单边约 2~3cm 外扩膨胀后取 0.78m × 0.56m:
-      # 真实物理碰撞边界仍严格覆盖 82×60cm 车身，同时避免小障碍/凳子贴近时误报起点致命碰撞
-      footprint: "[[0.39, 0.28], [0.39, -0.28], [-0.39, -0.28], [-0.39, 0.28]]"
-      plugins: ["obstacle_layer", "inflation_layer"]
-      obstacle_layer:
+      # 前角方正 [+0.395, ±0.255] (外接圆 0.470m > 0.45m, 严防 90cm 直道原地误旋转剐蹭),
+      # 尾部适度倒角 [-0.30, ±0.255] -> [-0.34, ±0.16] 避免斜入 80cm 窄门及 90cm T 字口倒车转弯尾角拖滞
+      footprint: "[[0.395, 0.255], [0.395, -0.255], [-0.30, -0.255], [-0.34, -0.16], [-0.34, 0.16], [-0.30, 0.255]]"
+      # 实车关闭 dynamic_layer (/scan_predicted): 实测真实办公室内桌腿/门框受 Mid-360 非重复扫描抖动影响会触发假性移动预测墙导致 MPPI 卡死;
+      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL (0.30s 极速衰减) + SmacPlanner2D 10Hz 重规划 + SpeedGovernor TTC 处理
+      plugins: ["stvl_layer", "inflation_layer"]
+      # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
+      # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
+      # 利用 3D LiDAR 视锥加速衰减与时间衰减实现无残影 3D 体素避障
+      stvl_layer:
+        plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
+        enabled: true
+        voxel_decay: 0.30
+        decay_model: 0                  # 0=linear
+        voxel_size: 0.05
+        track_unknown_space: false
+        mark_threshold: 0
+        update_footprint_enabled: true
+        combination_method: 1           # 1=Max
+        origin_z: -0.6                  # 兼容缓下坡/俯仰与 FAST-LIO 轻微 Z 漂移, 地面已由 Patchwork++ 局部自适应滤净
+        publish_voxel_map: true         # 可在 RViz 订阅 /local_costmap/voxel_grid 查看 3D 体素
+        transform_tolerance: 0.50
+        mapping_mode: false
+        map_save_duration: 60.0
+        observation_sources: lidar_mark lidar_clear
+        lidar_mark:
+          data_type: PointCloud2
+          topic: /perception/obstacle_cloud_local
+          marking: true
+          clearing: false
+          obstacle_range: 8.0
+          min_obstacle_height: -0.6     # 不再使用生硬高度切片, 交由 Patchwork++ 地面分割
+          max_obstacle_height: 1.0
+          expected_update_rate: 0.0
+          observation_persistence: 0.0
+          inf_is_valid: false
+          filter: "voxel"
+          voxel_min_points: 0           # 空中飞点已由上游 ROR 滤除
+          clear_after_reading: true
+        lidar_clear:
+          enabled: true
+          data_type: PointCloud2
+          topic: /perception/obstacle_cloud_local
+          marking: false
+          clearing: true
+          min_z: 0.22                   # 3D LiDAR 视锥最小径向距离 (m)
+          max_z: 8.5                    # 3D LiDAR 视锥最大径向距离 (m)
+          vertical_fov_angle: 1.05      # Mid-360 垂直视场 (~60 deg)
+          vertical_fov_padding: 0.15    # 覆盖 -7°~+52° 非对称俯仰角
+          horizontal_fov_angle: 6.29    # 360° 全向水平视场
+          decay_acceleration: 10.0      # 视锥内无回波体素加速衰减清除
+          model_type: 1                 # 1 = 3D LiDAR frustum
+      # 行人运动预测层: 只含移动目标未来 1.5s 的轨迹, 每帧整体清空重画 (瞬态, 不留残影)
+      dynamic_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
         footprint_clearing_enabled: true
-        observation_sources: scan
-        scan:
-          topic: /scan
+        observation_sources: predicted
+        predicted:
+          topic: /scan_predicted
           max_obstacle_height: 2.0
           clearing: true
           marking: true
           data_type: "LaserScan"
           inf_is_valid: true
-          raytrace_max_range: 10.0
+          raytrace_max_range: 20.0  # 每帧把整片预测层擦干净, 保证不留任何残影
           raytrace_min_range: 0.0
-          obstacle_max_range: 6.0
-          obstacle_min_range: 0.22
+          obstacle_max_range: 8.0
+          obstacle_min_range: 0.0
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 7.5
-        inflation_radius: 0.50
+        # 保留足够梯度让窄道稳定居中, 同时避免 70~80cm 窄门处过强排斥导致晃动
+        cost_scaling_factor: 9.0
+        inflation_radius: 0.52
       always_send_full_costmap: true
 
 global_costmap:
   global_costmap:
     ros__parameters:
-      update_frequency: 5.0
-      publish_frequency: 2.0
+      update_frequency: 10.0
+      publish_frequency: 10.0
       global_frame: map
       robot_base_frame: base_link
+      transform_tolerance: 0.50
       use_sim_time: false
+      rolling_window: true
+      width: 36
+      height: 36
       resolution: 0.05
       track_unknown_space: true
-      # 实测车体 0.82m × 0.60m (栅格补偿后 0.78m × 0.56m, 外接圆半径 hypot(0.39, 0.28) = 0.480m)
-      footprint: "[[0.39, 0.28], [0.39, -0.28], [-0.39, -0.28], [-0.39, 0.28]]"
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      footprint: "[[0.395, 0.255], [0.395, -0.255], [-0.395, -0.255], [-0.395, 0.255]]"
+      plugins: ["static_layer", "static_clear_layer", "stvl_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
-      obstacle_layer:
+      # 仅做自由空间射线擦除 (marking: false): 用于在建图模式下人走开后立即清除 static_layer(/map) 残影;
+      # 所有实时障碍物标记 100% 交由下方 3D STVL 层负责
+      static_clear_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
+        track_unknown_space: true
+        combination_method: 0
         footprint_clearing_enabled: true
-        observation_sources: scan
-        scan:
+        observation_sources: scan_clear
+        scan_clear:
           topic: /scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: false
+          data_type: "LaserScan"
+          inf_is_valid: true
+          raytrace_max_range: 12.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 10.0
+          obstacle_min_range: 0.22
+          observation_persistence: 0.0
+      stvl_layer:
+        plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
+        enabled: true
+        voxel_decay: 0.45
+        decay_model: 0
+        voxel_size: 0.05
+        track_unknown_space: true
+        mark_threshold: 0
+        update_footprint_enabled: true
+        combination_method: 1           # 1=Max: 叠加 3D 实时体素障碍, 绝不擦除量程外的静态地图墙体
+        origin_z: -0.6
+        publish_voxel_map: false
+        transform_tolerance: 0.50
+        mapping_mode: false
+        map_save_duration: 60.0
+        observation_sources: lidar_mark lidar_clear
+        lidar_mark:
+          data_type: PointCloud2
+          topic: /perception/obstacle_cloud
+          marking: true
+          clearing: false
+          obstacle_range: 10.0
+          min_obstacle_height: -0.6
+          max_obstacle_height: 1.0
+          expected_update_rate: 0.0
+          observation_persistence: 0.0
+          inf_is_valid: false
+          filter: "voxel"
+          voxel_min_points: 0
+          clear_after_reading: true
+        lidar_clear:
+          enabled: true
+          data_type: PointCloud2
+          topic: /perception/obstacle_cloud
+          marking: false
+          clearing: true
+          min_z: 0.22
+          max_z: 10.5
+          vertical_fov_angle: 1.05
+          vertical_fov_padding: 0.15
+          horizontal_fov_angle: 6.29
+          decay_acceleration: 10.0
+          model_type: 1
+      dynamic_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        combination_method: 1   # Max: 只叠加预测障碍, 绝不覆盖/擦除墙体
+        footprint_clearing_enabled: true
+        observation_sources: predicted
+        predicted:
+          topic: /scan_predicted
           max_obstacle_height: 2.0
           clearing: true
           marking: true
           data_type: "LaserScan"
           inf_is_valid: true
-          raytrace_max_range: 12.0
+          raytrace_max_range: 20.0  # 每帧把整片预测层擦干净, 保证不留任何残影
           raytrace_min_range: 0.0
           obstacle_max_range: 8.0
-          obstacle_min_range: 0.22
+          obstacle_min_range: 0.0
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 7.5
-        inflation_radius: 0.50
+        cost_scaling_factor: 8.5
+        inflation_radius: 0.58
       always_send_full_costmap: true
 
 map_server:
@@ -321,7 +447,7 @@ map_saver:
 
 planner_server:
   ros__parameters:
-    expected_planner_frequency: 5.0
+    expected_planner_frequency: 10.0
     use_sim_time: false
     planner_plugins: ["GridBased"]
     GridBased:
@@ -332,9 +458,15 @@ planner_server:
       allow_unknown: true
       max_iterations: 1000000
       max_on_approach_iterations: 1000
+      # 远距离目标 (>10m, 绕多个弯) 在 36m 滚动窗口内搜索可能超过 0.5s, 给足时间避免"找不到路径"
       max_planning_time: 2.0
-      cost_travel_multiplier: 1.8
+      cost_travel_multiplier: 3.5
       use_final_approach_orientation: false
+      smoother:
+        max_iterations: 200
+        w_smooth: 0.25
+        w_data: 0.25
+        tolerance: 1.0e-10
 
 smoother_server:
   ros__parameters:
@@ -362,12 +494,12 @@ behavior_server:
       plugin: "nav2_behaviors/Wait"
     global_frame: odom
     robot_base_frame: base_link
-    transform_tolerance: 0.35
+    transform_tolerance: 0.50
     use_sim_time: false
-    simulate_ahead_time: 0.4
+    simulate_ahead_time: 0.5
     max_rotational_vel: 1.0
     min_rotational_vel: 0.4
-    rotational_acc_lim: 2.0
+    rotational_acc_lim: 3.2
 
 robot_state_publisher:
   ros__parameters:
@@ -388,13 +520,13 @@ velocity_smoother:
   ros__parameters:
     use_sim_time: false
     smoothing_frequency: 20.0
-    scale_velocities: true
+    scale_velocities: false
     feedback: "OPEN_LOOP"
-    max_velocity: [0.8, 0.0, 1.6]
-    min_velocity: [-0.5, 0.0, -1.6]
-    max_accel: [1.2, 0.0, 2.5]
-    max_decel: [-1.5, 0.0, -3.5]
+    max_velocity: [1.02, 0.0, 1.8]
+    min_velocity: [-0.45, 0.0, -1.8]
+    max_accel: [1.5, 0.0, 3.6]
+    max_decel: [-2.1, 0.0, -4.2]
     odom_topic: /odom
     odom_duration: 0.1
-    deadband_velocity: [0.0, 0.0, 0.0]
+    deadband_velocity: [0.0, 0.0, 0.02]
     velocity_timeout: 1.0

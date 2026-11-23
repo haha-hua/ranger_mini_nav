@@ -3,12 +3,12 @@
     n_threads: 4
     r_min: 0.22
     r_max: 30.0
-    # 实车矩形车体自滤除框 (livox_frame 坐标系, 单位 m, 含 3cm 安全余量):
-    # 车长 0.82m, 车宽 0.60m, 雷达距车头 0.20m (距车尾 0.62m), 左右居中
-    self_filter_x_min: -0.65
-    self_filter_x_max: 0.23
-    self_filter_y_min: -0.33
-    self_filter_y_max: 0.33
+    # 实车矩形车体自滤除框 (livox_frame 坐标系, 单位 m):
+    # 车长 0.82m, 车宽 0.60m, 雷达距车头 0.20m (距车尾 0.62m), 车尾放宽至 -0.73m 彻底滤除尾板掠射拖尾飞点与线束反光
+    self_filter_x_min: -0.73
+    self_filter_x_max: 0.24
+    self_filter_y_min: -0.34
+    self_filter_y_max: 0.34
     n_bins: 120
     n_segments: 360
     max_dist_to_line: 0.10

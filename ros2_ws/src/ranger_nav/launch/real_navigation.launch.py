@@ -69,6 +69,7 @@ def generate_launch_description():
     icp_config = LaunchConfiguration('icp_config')
     lidar_z_offset = LaunchConfiguration('lidar_z_offset')
     min_height_above_ground = LaunchConfiguration('min_height_above_ground')
+    enable_dynamic_predictor = LaunchConfiguration('enable_dynamic_predictor')
 
     declarations = [
         DeclareLaunchArgument('use_rviz', default_value='true', description='Start RViz2'),
@@ -112,16 +113,19 @@ def generate_launch_description():
             description='ICP localization parameters for real Mid-360'),
         DeclareLaunchArgument('lidar_x', default_value='0.21', description='LiDAR mount X offset wrt base_link (m): 0.41m - 0.20m = +0.21m'),
         DeclareLaunchArgument('lidar_y', default_value='0.0', description='LiDAR mount Y offset wrt base_link (m)'),
-        DeclareLaunchArgument('lidar_z', default_value='0.20', description='LiDAR mount Z offset wrt base_link (m): 0.42m - 0.22m = 0.20m'),
+        DeclareLaunchArgument('lidar_z', default_value='0.20', description='LiDAR mount Z offset wrt base_link (m): 0.51m - 0.31m = 0.20m'),
         DeclareLaunchArgument('lidar_roll', default_value='0.0', description='LiDAR mount roll wrt base_link (rad)'),
         DeclareLaunchArgument('lidar_pitch', default_value='0.0', description='LiDAR mount pitch wrt base_link (rad)'),
         DeclareLaunchArgument('lidar_yaw', default_value='0.0', description='LiDAR mount yaw wrt base_link (rad)'),
         DeclareLaunchArgument(
-            'lidar_z_offset', default_value='0.42',
-            description='Static Z offset (m) from odom to lidar_odom'),
+            'lidar_z_offset', default_value='0.51',
+            description='Static Z offset (m) from odom to lidar_odom (0.31m wheel-ground + 0.20m lidar_z = 0.51m)'),
         DeclareLaunchArgument(
             'min_height_above_ground', default_value='0.20',
             description='Minimum height above ground (m) for 3D RViz cloud'),
+        DeclareLaunchArgument(
+            'enable_dynamic_predictor', default_value='false',
+            description='Enable 2D LaserScan dynamic obstacle predictor (disabled by default on real cluttered rooms; STVL handles dynamic obstacles natively)'),
     ]
 
     robot_state_publisher_action = OpaqueFunction(function=_make_robot_state_publisher)
@@ -184,6 +188,31 @@ def generate_launch_description():
         }],
     )
 
+    # 通用速度调节器: 依据前向扫掠走廊可用距离 / 障碍物接近速度 / 横向净空连续下发 /speed_limit
+    speed_governor = Node(
+        package='ranger_nav',
+        executable='speed_governor.py',
+        name='speed_governor',
+        output='screen',
+        parameters=[{
+            'use_sim_time': False,
+            'lidar_x': ParameterValue(LaunchConfiguration('lidar_x'), value_type=float),
+        }],
+    )
+
+    # 行人运动预测 (默认关闭, 避免真实杂乱环境中桌腿/门框触发假性预测墙; 移动行人交由 3D STVL 实时处理)
+    dynamic_obstacle_predictor = Node(
+        condition=IfCondition(enable_dynamic_predictor),
+        package='ranger_nav',
+        executable='dynamic_obstacle_predictor.py',
+        name='dynamic_obstacle_predictor',
+        output='screen',
+        parameters=[{
+            'use_sim_time': False,
+            'lidar_x': ParameterValue(LaunchConfiguration('lidar_x'), value_type=float),
+        }],
+    )
+
     mid360_perception = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(pkg, 'launch', 'mid360_perception.launch.py')),
@@ -191,10 +220,14 @@ def generate_launch_description():
             'use_sim_time': 'false',
             'fastlio_config': fastlio_config,
             'seg_config': seg_config,
+            'use_patchworkpp': 'true',
+            'patchwork_config': os.path.join(pkg, 'config', 'patchworkpp_real.yaml'),
+            'lidar_x': LaunchConfiguration('lidar_x'),
             'use_imu_filter': 'false',
             'lidar_z_offset': lidar_z_offset,
             'range_min': '0.22',
-            'scan_max_height': '0.18',
+            'scan_min_height': '-0.52',
+            'scan_max_height': '0.22',
             'min_height_above_ground': min_height_above_ground,
         }.items(),
     )
@@ -296,9 +329,9 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'use_sim_time': False,
-            'cost_threshold': 85,
+            'cost_threshold': 200,
             'max_search_radius': 3.0,
-            'robot_radius': 0.32,
+            'robot_radius': 0.28,
         }],
     )
 
@@ -349,6 +382,8 @@ def generate_launch_description():
             nav2_amcl,
             nav2_navigation_only,
             goal_safe_projector,
+            speed_governor,
+            dynamic_obstacle_predictor,
         ]),
         TimerAction(period=9.5, actions=[rviz]),
     ])

@@ -70,9 +70,14 @@ class ObstacleWallAccumulator(Node):
         self.voxel_step = float(self.get_parameter('voxel_step').value)
         pcd_path = self.get_parameter('pcd_init_path').value
 
-        # 预计算高度层级与各层对应的蓝紫渐变色
+        # 预计算高度层级与各层对应的蓝紫渐变色 (纯 NumPy 向量化数组, 毫秒级生成大规模地图墙体)
         self.z_levels = np.arange(self.min_z, self.max_z + 0.001, self.voxel_step, dtype=np.float32)
-        self.z_rgb_floats = [get_blue_to_purple_gradient_float(z, self.min_z, self.max_z) for z in self.z_levels]
+        self.z_rgb_floats = np.array(
+            [get_blue_to_purple_gradient_float(z, self.min_z, self.max_z) for z in self.z_levels],
+            dtype=np.float32,
+        )
+        self.last_map_process_time = 0.0
+        self.min_map_process_interval = 1.5
 
         # PointCloud2 字段定义: x, y, z, rgb
         self.pc_fields = [
@@ -170,45 +175,59 @@ class ObstacleWallAccumulator(Node):
             self.get_logger().warn(f"预载入 PCD 失败: {e}")
 
     def map_callback(self, msg: OccupancyGrid):
-        """接收最新占用栅格地图, 进行 2.5D 高度挤出与蓝紫渐变渲染."""
+        """接收最新占用栅格地图, 进行纯 NumPy 向量化 2.5D 高度挤出与蓝紫渐变渲染."""
+        now_s = self.get_clock().now().nanoseconds * 1e-9
+        if self.cached_cloud_msg is not None and (now_s - self.last_map_process_time) < self.min_map_process_interval:
+            return
+
         w, h = msg.info.width, msg.info.height
         if w <= 0 or h <= 0:
             return
 
-        grid = np.array(msg.data, dtype=np.int8).reshape((h, w))
-        res = msg.info.resolution
-        origin_x = msg.info.origin.position.x
-        origin_y = msg.info.origin.position.y
+        grid = np.asarray(msg.data, dtype=np.int8).reshape((h, w))
+        res = float(msg.info.resolution)
+        origin_x = float(msg.info.origin.position.x)
+        origin_y = float(msg.info.origin.position.y)
 
         # 提取已确认的障碍物栅格 (grid >= 65, 杜绝未探索未知 -1 与自由走廊 0)
         occ_y, occ_x = np.where(grid >= 65)
-        if len(occ_x) == 0:
+        num_cells = int(occ_x.size)
+        if num_cells == 0:
             return
 
-        # 计算每个栅格的中心世界坐标
-        wx = origin_x + (occ_x + 0.5) * res
-        wy = origin_y + (occ_y + 0.5) * res
-        num_cells = len(wx)
+        # 大规模建筑地图 (>8000 墙体栅格) 自动步进抽稀, 避免百万级点云挤占 RViz 与 DDS 带宽
+        if num_cells > 8000:
+            stride = int(np.ceil(num_cells / 8000.0))
+            occ_x = occ_x[::stride]
+            occ_y = occ_y[::stride]
+            num_cells = int(occ_x.size)
 
-        # 向量化构建多层立体体素柱:
-        # 对于每个 (wx, wy), 在垂直高度 z_levels 上各生成一个点
-        # 并赋予由浅蓝渐变至魅影紫的 RGB 色彩
-        points = []
-        for i in range(num_cells):
-            x_val = float(wx[i])
-            y_val = float(wy[i])
-            for z_val, rgb_f in zip(self.z_levels, self.z_rgb_floats):
-                points.append([x_val, y_val, float(z_val), rgb_f])
+        wx = (origin_x + (occ_x.astype(np.float32) + 0.5) * res)
+        wy = (origin_y + (occ_y.astype(np.float32) + 0.5) * res)
+        num_z = int(self.z_levels.size)
+        total_pts = num_cells * num_z
 
-        if not points:
-            return
+        cloud_arr = np.empty((total_pts, 4), dtype=np.float32)
+        cloud_arr[:, 0] = np.repeat(wx, num_z)
+        cloud_arr[:, 1] = np.repeat(wy, num_z)
+        cloud_arr[:, 2] = np.tile(self.z_levels, num_cells)
+        cloud_arr[:, 3] = np.tile(self.z_rgb_floats, num_cells)
 
-        header = Header()
-        header.stamp = self.get_clock().now().to_msg()
-        header.frame_id = self.map_frame
+        out = PointCloud2()
+        out.header.stamp = self.get_clock().now().to_msg()
+        out.header.frame_id = self.map_frame
+        out.height = 1
+        out.width = total_pts
+        out.fields = self.pc_fields
+        out.is_bigendian = False
+        out.point_step = 16
+        out.row_step = total_pts * 16
+        out.is_dense = True
+        out.data = cloud_arr.tobytes()
 
-        self.cached_cloud_msg = pc2.create_cloud(header, self.pc_fields, points)
-        self.pub_wall.publish(self.cached_cloud_msg)
+        self.last_map_process_time = now_s
+        self.cached_cloud_msg = out
+        self.pub_wall.publish(out)
 
     def timer_publish_callback(self):
         """低频定时刷新最新墙体点云."""

@@ -9,12 +9,20 @@ message with the standard 'odom'/'base_link' frames, broadcast the
 odom->base_link TF, and rewrite the LaserScan frame_id to 'laser_link'.
 """
 import math
+import numpy as np
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import (
+    QoSDurabilityPolicy,
+    QoSHistoryPolicy,
+    QoSProfile,
+    QoSReliabilityPolicy,
+    qos_profile_sensor_data,
+)
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan, PointCloud2, Imu
 from tf2_msgs.msg import TFMessage
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import TransformStamped, Twist
 
 
 class OdomRelay(Node):
@@ -28,7 +36,7 @@ class OdomRelay(Node):
         self.declare_parameter('wheel_odom_topic', '/wheel_odom')
         self.declare_parameter('lidar_x', 0.21)
         self.declare_parameter('lidar_z', 0.20)
-        self.declare_parameter('lidar_z_offset', 0.42)
+        self.declare_parameter('lidar_z_offset', 0.51)
         self.declare_parameter('publish_tf', False)  # TF is published by FAST-LIO (lidar_odom -> base_link)
         self.declare_parameter('scan_frame', 'laser_link')
         self.declare_parameter('scan_in', '/scan_raw')
@@ -59,6 +67,11 @@ class OdomRelay(Node):
         self.est_vx = 0.0
         self.est_vy = 0.0
         self.est_wz = 0.0
+        self.last_fl_pose = None
+        self.last_fl_stamp_s = 0.0
+        self.last_fl_wall_s = 0.0
+        self.last_reverse_cmd_time = -10.0
+        self._scan_trig_cache = None
 
         self.odom_pub = self.create_publisher(
             Odometry, self.get_parameter('odom_out').value, 30)
@@ -68,8 +81,25 @@ class OdomRelay(Node):
             Odometry, '/Odometry', self.fastlio_cb, 30)
 
         if not self.relay_raw_sensors:
+            self.tf_pub = self.create_publisher(TFMessage, '/tf', 50)
             self.create_subscription(
                 Odometry, self.get_parameter('wheel_odom_topic').value, self.wheel_odom_cb, 30)
+            self.create_subscription(Twist, '/cmd_vel', self.cmd_vel_cb, 20)
+            self.create_subscription(Twist, '/cmd_vel_nav', self.cmd_vel_cb, 20)
+
+            scan_pub_qos = QoSProfile(
+                history=QoSHistoryPolicy.KEEP_LAST,
+                depth=10,
+                reliability=QoSReliabilityPolicy.RELIABLE,
+                durability=QoSDurabilityPolicy.VOLATILE,
+            )
+            self.scan_local_pub = self.create_publisher(LaserScan, '/scan_local', scan_pub_qos)
+            self.create_subscription(
+                LaserScan, self.get_parameter('scan_out').value, self.real_scan_cb, qos_profile_sensor_data)
+
+            # 50 Hz high-rate TF interpolator (lidar_odom -> base_link) to prevent 100ms
+            # Extrapolation Error stalls in RotationShimController during 10 Hz replanning.
+            self.tf_freshen_timer = self.create_timer(0.02, self.tf_freshen_cb)
 
         if self.relay_raw_sensors:
             self.tf_pub = self.create_publisher(TFMessage, '/tf', 30)
@@ -95,6 +125,105 @@ class OdomRelay(Node):
         self.latest_wheel_odom = msg
         self.latest_wheel_odom_time = self.get_clock().now().nanoseconds * 1e-9
 
+    def cmd_vel_cb(self, msg: Twist):
+        if msg.linear.x < -0.02:
+            self.last_reverse_cmd_time = self.get_clock().now().nanoseconds * 1e-9
+
+    def real_scan_cb(self, msg: LaserScan):
+        """Publish /scan_local for local_costmap: clears rear-butt wake during forward motion,
+        while preserving 100% of side walls and immediately restoring rear points on BackUp.
+        (Speed adaptation lives in the dedicated speed_governor.py node.)"""
+        now_s = self.get_clock().now().nanoseconds * 1e-9
+        if (now_s - self.last_reverse_cmd_time) < 0.45:
+            self.scan_local_pub.publish(msg)
+            return
+
+        n = len(msg.ranges)
+        if n == 0:
+            self.scan_local_pub.publish(msg)
+            return
+
+        cache_key = (n, msg.angle_min, msg.angle_increment)
+        if self._scan_trig_cache is None or self._scan_trig_cache[0] != cache_key:
+            angles = msg.angle_min + np.arange(n, dtype=np.float32) * msg.angle_increment
+            self._scan_trig_cache = (cache_key, np.cos(angles), np.sin(angles))
+        _, cos_a, sin_a = self._scan_trig_cache
+
+        r = np.asarray(msg.ranges, dtype=np.float32).copy()
+        valid = np.isfinite(r) & (r >= msg.range_min) & (r <= 1.55)
+        had_rear_wake = False
+        if np.any(valid):
+            valid_idx = np.flatnonzero(valid)
+            xb = r[valid_idx] * cos_a[valid_idx] + self.lidar_x
+            yb = r[valid_idx] * sin_a[valid_idx]
+            # Direct rear-butt shadow behind rear axle (xb in [-1.30, -0.32], |yb| <= 0.32m):
+            # Side walls even in 72cm corridors (|yb| >= 0.36m) and 90cm T-junctions (|yb| >= 0.45m) are untouched.
+            rear_wake = (xb < -0.32) & (xb > -1.30) & (np.abs(yb) <= 0.32)
+            if np.any(rear_wake):
+                r[valid_idx[rear_wake]] = np.inf
+                had_rear_wake = True
+
+        if had_rear_wake:
+            out = LaserScan()
+            out.header = msg.header
+            out.angle_min = msg.angle_min
+            out.angle_max = msg.angle_max
+            out.angle_increment = msg.angle_increment
+            out.time_increment = msg.time_increment
+            out.scan_time = msg.scan_time
+            out.range_min = msg.range_min
+            out.range_max = msg.range_max
+            out.ranges = r.tolist()
+            out.intensities = msg.intensities
+            self.scan_local_pub.publish(out)
+            return
+
+        self.scan_local_pub.publish(msg)
+
+    def tf_freshen_cb(self):
+        """Keep lidar_odom -> base_link fresh at 50 Hz between 10 Hz FAST-LIO scans."""
+        if self.last_fl_pose is None:
+            return
+        now_clock = self.get_clock().now()
+        now_s = now_clock.nanoseconds * 1e-9
+        if (now_s - self.last_fl_wall_s) > 0.25 or now_s <= (self.last_fl_stamp_s + 0.005):
+            return
+
+        dt = min(0.15, max(0.0, now_s - self.last_fl_stamp_s))
+        bx, by, tz_lo, qx, qy, qz, qw, yaw = self.last_fl_pose
+
+        if self.latest_wheel_odom is not None and (now_s - self.latest_wheel_odom_time) < 0.25:
+            vx = float(self.latest_wheel_odom.twist.twist.linear.x)
+            wz = float(self.latest_wheel_odom.twist.twist.angular.z)
+        else:
+            vx = float(self.est_vx)
+            wz = float(self.est_wz)
+
+        mid_yaw = yaw + 0.5 * wz * dt
+        pred_x = bx + vx * math.cos(mid_yaw) * dt
+        pred_y = by + vx * math.sin(mid_yaw) * dt
+
+        half_dtheta = 0.5 * wz * dt
+        sz = math.sin(half_dtheta)
+        cz = math.cos(half_dtheta)
+        nx = qx * cz + qy * sz
+        ny = -qx * sz + qy * cz
+        nz = qw * sz + qz * cz
+        nw = qw * cz - qz * sz
+
+        t = TransformStamped()
+        t.header.stamp = now_clock.to_msg()
+        t.header.frame_id = 'lidar_odom'
+        t.child_frame_id = self.base_frame
+        t.transform.translation.x = pred_x
+        t.transform.translation.y = pred_y
+        t.transform.translation.z = tz_lo
+        t.transform.rotation.x = nx
+        t.transform.rotation.y = ny
+        t.transform.rotation.z = nz
+        t.transform.rotation.w = nw
+        self.tf_pub.publish(TFMessage(transforms=[t]))
+
     def fastlio_cb(self, msg):
         # Relay FAST-LIO odometry to /odom for Nav2 consumption
         if not self.relay_raw_sensors:
@@ -107,7 +236,8 @@ class OdomRelay(Node):
             dz = 2.0 * (qx * qz - qw * qy) * ox + (1.0 - 2.0 * (qx * qx + qy * qy)) * oz
             bx = msg.pose.pose.position.x + dx
             by = msg.pose.pose.position.y + dy
-            bz = msg.pose.pose.position.z + self.lidar_z_offset + dz
+            tz_lo = msg.pose.pose.position.z + dz
+            bz = tz_lo + self.lidar_z_offset
             msg.pose.pose.position.x = bx
             msg.pose.pose.position.y = by
             msg.pose.pose.position.z = bz
@@ -116,6 +246,9 @@ class OdomRelay(Node):
             now_s = self.get_clock().now().nanoseconds * 1e-9
             yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
             stamp_s = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            self.last_fl_pose = (bx, by, tz_lo, qx, qy, qz, qw, yaw)
+            self.last_fl_stamp_s = stamp_s
+            self.last_fl_wall_s = now_s
             if self.prev_pose_time is not None:
                 dt = stamp_s - self.prev_pose_time
                 if 0.01 < dt < 0.5:

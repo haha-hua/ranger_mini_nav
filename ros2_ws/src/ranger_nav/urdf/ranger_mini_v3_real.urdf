@@ -314,10 +314,10 @@
     <axis xyz="0 1 0"/>
   </joint>
 
-  <!-- Base footprint: ground projection frame -->
+  <!-- Base footprint: ground projection frame (wheel center -0.22m minus tire radius 0.09m = -0.31m) -->
   <link name="base_footprint"/>
   <joint name="base_footprint_joint" type="fixed">
-    <origin xyz="0 0 -0.22" rpy="0 0 0"/>
+    <origin xyz="0 0 -0.31" rpy="0 0 0"/>
     <parent link="base_link"/>
     <child link="base_footprint"/>
   </joint>

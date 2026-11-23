@@ -1,0 +1,86 @@
+# Real-hardware 3D LiDAR perception parameters for AgileX Ranger Mini V3 + Livox Mid-360:
+#   Patchwork++ (ground segmentation) -> Ego CropBox -> Mid-360 Tag Confidence -> RadiusOutlierRemoval (ROR)
+mid360_patchwork_filter:
+  ros__parameters:
+    use_sim_time: false
+    input_topic: "/livox/lidar/pointcloud"
+    output_topic: "/perception/obstacle_cloud"
+    local_output_topic: "/perception/obstacle_cloud_local"
+    ground_topic: "/patchworkpp/ground"
+    publish_ground: true
+
+    input_min_range: 0.15
+    input_max_range: 25.0
+
+    # 1) Patchwork++ (KAIST url-kaist/patchwork-plusplus)
+    #    针对 0.42m 高度 Mid-360 室内/园区小车优化，自适应坡度/地面起伏，避免地面漏分割产生假障碍
+    patchworkpp:
+      verbose: false
+      enable_RNR: false       # Mid-360 反射率为 0~255 整型，地下反射点交由 Mid-360 Tag 与 workspace.z_min 清理
+      enable_RVPF: true       # 垂直面预剔除，避免墙脚/人腿拉歪地面拟合
+      enable_TGR: true        # 时序地面恢复，消除偶发单帧地面误判假障碍
+      sensor_height: 0.50     # Mid-360 离地高度 (m，实测 ranger_map.pcd 地面位于 -0.48~-0.51m)
+      num_iter: 3
+      num_lpr: 10
+      num_min_pts: 4
+      th_seeds: 0.10
+      th_dist: 0.09           # 9cm 贴地拟合容差：滤净地砖起伏与微坡，同时完整保留低矮路沿/纸箱/脚部
+      th_seeds_v: 0.20
+      th_dist_v: 0.10
+      min_range: 0.25
+      max_range: 25.0
+      uprightness_thr: 0.866  # cos(30 deg)，允许最大 30° 缓坡
+      adaptive_seed_selection_margin: -1.35
+      num_sectors_each_zone: [12, 16, 16, 12]
+      num_rings_each_zone: [3, 3, 3, 3]
+      # 基于 Patchwork++ 自身已拟合的局部/帧级地面平面做自适应残差二次剔除，
+      # 彻底杜绝窄走廊/墙角稀疏扇区漏出地面假障碍，同时保持全坡度自适应
+      residual_ground_filter: true
+      residual_ground_margin: 0.09
+      residual_ground_patch_radius: 3.5
+
+    # 2) 自车 CropBox 过滤 (在 Patchwork++ 输出的非地面点云上执行，livox_frame 坐标系)
+    #    车长 0.82m × 车宽 0.60m，雷达位于 base_link (+0.21, 0, +0.20)
+    #    横向 ±0.34m 完整保留侧边 10cm (|y|=0.40m) 乃至 5cm (|y|=0.35m) 的近距障碍物
+    self_crop:
+      enabled: true
+      x_min: -0.73
+      x_max: 0.24
+      y_min: -0.34
+      y_max: 0.34
+      z_min: -0.60
+      z_max: 0.35
+
+    # 工作空间包络 (livox_frame 坐标系，实测雷达离地 ~0.50m 且与车顶齐平):
+    # 实车最高约 0.52m，z_max=0.22 (离地 ~0.72m，留 ~20cm 顶空余量) 防止 0.75m+ 桌面/椅背投影压窄通道
+    workspace:
+      z_min: -0.58            # 低于地面 8cm 以下的镜面鬼影点直接剔除
+      z_max: 0.22             # 离地约 0.72m 以上悬空桌面/椅背/门楣不进入障碍物，墙体/桌腿/人腿 100% 保留
+      range_min: 0.22
+      range_max: 20.0
+
+    # 3) Livox Mid-360 硬件 Tag 置信度过滤
+    #    Bit[1:0] 拖尾/拉丝噪点: 0=正常高置信度, 1=中等, 2=高概率拖尾噪点
+    #    Bit[3:2] 大气粒子/灰尘雨雾: 0=正常高置信度, 1=中等, 2=高概率噪点
+    #    Bit[5:4] 综合置信度: 0=高, 1=中, 2=低, 3=保留
+    mid360_confidence:
+      enabled: true
+      max_spatial_noise: 0    # 严格剔除物体边缘拉丝/拖尾假点
+      max_atmos_noise: 0      # 严格剔除空中灰尘/雾气假点
+      max_other_confidence: 1 # 保留高/中置信度，剔除低置信度点
+      min_intensity: 0.0      # 如强反光场景仍有低强鬼点可调至 2.0~5.0
+
+    # 4) 半径离群过滤 (RadiusOutlierRemoval)
+    #    半径 0.22m 球内邻居数 < 4 的空中孤立飞点全部清除
+    radius_outlier:
+      enabled: true
+      radius: 0.22
+      min_neighbors: 4
+
+    # 5) 局部 STVL 专用的车尾紧贴尾流屏蔽 (前进时启用，倒车立即全恢复；不影响 72cm/80cm 两侧墙体)
+    local_rear_wake:
+      enabled: true
+      xb_min: -1.30
+      xb_max: -0.32
+      abs_yb_max: 0.32
+      reverse_hold_sec: 0.45

@@ -13,24 +13,13 @@
   <BehaviorTree ID="MainTree">
     <RecoveryNode number_of_retries="6" name="NavigateRecovery">
       <PipelineSequence name="NavigateWithReplanning">
-        <RateController hz="4.0">
+        <RateController hz="10.0">
           <RecoveryNode number_of_retries="2" name="ComputePathToPose">
-            <Fallback name="ReplanIfInvalidOrExpired">
-              <ReactiveSequence name="CheckCurrentPathStillGood">
-                <Inverter>
-                  <PathExpiringTimer seconds="6.0" path="{path}"/>
-                </Inverter>
-                <Inverter>
-                  <GlobalUpdatedGoal/>
-                </Inverter>
-                <IsPathValid path="{path}"/>
-              </ReactiveSequence>
-              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
-            </Fallback>
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>
         </RateController>
-        <RecoveryNode number_of_retries="2" name="FollowPath">
+        <RecoveryNode number_of_retries="1" name="FollowPath">
           <FollowPath path="{path}" controller_id="FollowPath"/>
           <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
         </RecoveryNode>
@@ -38,14 +27,12 @@
       <ReactiveFallback name="RecoveryFallback">
         <GoalUpdated/>
         <RoundRobin name="RecoveryActions">
-          <Sequence name="ClearingAndWaitActions">
+          <Sequence name="ClearAndGentleBackUp">
             <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
-            <Wait wait_duration="1"/>
+            <BackUp backup_dist="0.25" backup_speed="0.12"/>
           </Sequence>
-          <BackUp backup_dist="0.25" backup_speed="0.12"/>
-          <Spin spin_dist="0.52"/>
-          <Wait wait_duration="2"/>
+          <Wait wait_duration="1"/>
         </RoundRobin>
       </ReactiveFallback>
     </RecoveryNode>

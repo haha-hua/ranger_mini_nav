@@ -169,13 +169,16 @@ class GoalSafeProjector(Node):
     def is_circle_free(self, cx, cy, radius_m):
         """检查以 (cx, cy) 为中心、radius_m 为半径的区域是否无致命障碍."""
         res = self.map_info.resolution
-        # 若使用的是 /global_costmap/costmap，c >= 99 已包含内切圆膨胀，避免二次叠加半径误杀窄道目标
-        eff_r = res if self.is_inflated_costmap else radius_m
-        cell_r = int(math.ceil(eff_r / res))
         mx, my = self.world_to_map(cx, cy)
         if mx is None:
             return False
+        # 若使用的是 /global_costmap/costmap，c >= 99 已包含完整内切圆 (25.5cm) 膨胀，
+        # 不再额外多扩 1 格，避免在 80cm 窄通道内打点偏心 5cm 时误拦截
+        if self.is_inflated_costmap:
+            c = self.get_cost(mx, my)
+            return 0 <= c < 99
 
+        cell_r = int(math.ceil(radius_m / res))
         for dx in range(-cell_r, cell_r + 1):
             for dy in range(-cell_r, cell_r + 1):
                 if dx * dx + dy * dy <= cell_r * cell_r:
@@ -189,7 +192,22 @@ class GoalSafeProjector(Node):
         robot_pos = self.get_robot_pose()
         res = self.map_info.resolution
 
-        # 1. 优先策略：沿原目标指向小车位置的射线回退搜索
+        # 0. 近距微调优先：若目标仅轻微点偏在窄道墙边 (<=0.35m)，优先横移吸附到最近的通道中线，不把点拖出窄道
+        r_near = res
+        while r_near <= min(0.35, self.max_radius):
+            num_samples = max(8, int(2.0 * math.pi * r_near / res))
+            for i in range(num_samples):
+                ang = 2.0 * math.pi * i / num_samples
+                test_x = orig_x + r_near * math.cos(ang)
+                test_y = orig_y + r_near * math.sin(ang)
+                mx, my = self.world_to_map(test_x, test_y)
+                if mx is not None and my is not None:
+                    c = self.get_cost(mx, my)
+                    if 0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius):
+                        return test_x, test_y
+            r_near += res
+
+        # 1. 中远距策略：沿原目标指向小车位置的射线回退搜索
         if robot_pos is not None:
             rx, ry = robot_pos
             dir_x = rx - orig_x

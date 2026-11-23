@@ -398,8 +398,8 @@ void RangerROSMessenger::UpdateOdometry(double linear, double angular,
 }
 
 void RangerROSMessenger::TwistCmdCallback(geometry_msgs::msg::Twist::SharedPtr msg) {
-  double steer_cmd;
-  double radius;
+  double steer_cmd = 0.0;
+  double radius = 0.0;
 
   // analyze Twist msg and switch motion_mode
   // check for parking mode, only applicable to RangerMiniV2
@@ -415,15 +415,19 @@ void RangerROSMessenger::TwistCmdCallback(geometry_msgs::msg::Twist::SharedPtr m
     }
   } else {
     steer_cmd = CalculateSteeringAngle(*msg, radius);
-    // Only switch to in-place SPINNING mode when linear.x is near zero (< 0.04 m/s).
-    // When driving forward/backward (|linear.x| >= 0.04 m/s), stay in DUAL_ACKERMAN
-    // and clamp steering to max_steer_angle_ackermann so forward speed never drops to 0!
-    if (std::abs(msg->linear.x) < 0.04 && std::abs(msg->angular.z) > 1e-3) {
+    // Only switch to in-place SPINNING mode on deliberate high-rate pure-rotation commands
+    // (|linear.x| < 0.008 m/s and |angular.z| > 0.35 rad/s, e.g. RotationShim / Spin >= 0.40 rad/s).
+    // Low-speed MPPI corrections stay calmly in DUAL_ACKERMAN to eliminate X-wheel pod slamming & shaking!
+    if (std::abs(msg->linear.x) < 0.008 && std::abs(msg->angular.z) > 0.35) {
       motion_mode_ = MotionState::MOTION_MODE_SPINNING;
       robot_->SetMotionMode(MotionState::MOTION_MODE_SPINNING);
     } else {
       motion_mode_ = MotionState::MOTION_MODE_DUAL_ACKERMAN;
       robot_->SetMotionMode(MotionState::MOTION_MODE_DUAL_ACKERMAN);
+      // Avoid snapping steering pods to +/-40 deg when nearly stopped with tiny angular.z noise
+      if (std::abs(msg->linear.x) < 0.008) {
+        steer_cmd = 0.0;
+      }
     }
   }
   // send motion command to robot
@@ -518,8 +522,11 @@ double RangerROSMessenger::CalculateSteeringAngle(geometry_msgs::msg::Twist msg,
     radius = std::numeric_limits<double>::infinity(); 
     return 0.0; 
   }
-  // Circular motion
-  radius = linear / angular;
+  // Circular motion: clamp denominator at 0.08 m/s so creeping corrections (<0.08 m/s)
+  // produce smooth small steering angles instead of snapping to +/-40 deg full lock,
+  // while preserving exact Ackermann geometry for deliberate slow turns (>=0.08 m/s)
+  const double v_eff = std::max(linear, 0.08);
+  radius = v_eff / angular;
   int k = (msg.angular.z * msg.linear.x) >= 0 ? 1 : -1;
 
   double l, w, phi_i, x;
