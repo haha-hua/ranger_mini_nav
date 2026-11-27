@@ -22,9 +22,9 @@ from tf2_ros import Buffer, TransformListener
 
 # Goals are expressed in the map frame: (x, y, yaw)
 GOALS = [
-    (8.0, 2.0, 0.0),
-    (9.5, 9.5, math.pi / 2.0),
-    (2.5, 9.5, math.pi),
+    (6.5, 1.2, 0.0),
+    (9.0, 8.5, math.pi / 2.0),
+    (2.5, 8.5, math.pi),
 ]
 
 STATUS_NAMES = {

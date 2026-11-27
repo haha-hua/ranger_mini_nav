@@ -15,6 +15,8 @@ def generate_launch_description():
     start_lidar = LaunchConfiguration('start_lidar', default='true')
     can_port = LaunchConfiguration('can_port', default='can0')
     navigation = LaunchConfiguration('navigation', default='true')
+    record_bag = LaunchConfiguration('record_bag', default='true')
+    bag_dir = LaunchConfiguration('bag_dir', default='/home/haha_hua/small_car/bags')
 
     return LaunchDescription([
         DeclareLaunchArgument('use_rviz', default_value='true', description='Start RViz2'),
@@ -22,6 +24,8 @@ def generate_launch_description():
         DeclareLaunchArgument('start_lidar', default_value='true', description='Start livox_ros_driver2_node'),
         DeclareLaunchArgument('can_port', default_value='can0', description='SocketCAN port'),
         DeclareLaunchArgument('navigation', default_value='true', description='Enable Nav2 exploration control'),
+        DeclareLaunchArgument('record_bag', default_value='true', description='Auto-record rosbag2 during real_mapping'),
+        DeclareLaunchArgument('bag_dir', default_value='/home/haha_hua/small_car/bags', description='Bag output directory'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(pkg, 'launch', 'real_navigation.launch.py')),
@@ -32,6 +36,8 @@ def generate_launch_description():
                 'start_lidar': start_lidar,
                 'can_port': can_port,
                 'navigation': navigation,
+                'record_bag': record_bag,
+                'bag_dir': bag_dir,
             }.items(),
         ),
     ])

@@ -14,7 +14,7 @@ def generate_launch_description():
     use_rviz = LaunchConfiguration('use_rviz', default='true')
     pcd_path = LaunchConfiguration(
         'pcd_path',
-        default=os.path.join(pkg, 'maps', 'ranger_map.pcd'))
+        default=os.path.join(pkg, 'maps', 'gazebo_world_map.pcd'))
 
     declare_gui = DeclareLaunchArgument(
         'gui', default_value='false',

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  CycloneDDS configuration for Ranger Mini V3 + Livox Mid-360:
+  - AllowMulticast=spdp: keeps standard multicast SPDP discovery 100% reliable
+    across arbitrary numbers of ROS 2 nodes while sending actual topic data via
+    unicast (same-host traffic stays on kernel loopback instead of flooding the
+    100 Mbps Mid-360 Ethernet / WiFi wire, cutting 520KB+380KB publish latency
+    from ~82ms to ~10ms).
+  - Do NOT raise FragmentSize above Ethernet MTU (1500B), otherwise IP
+    fragmentation on BEST_EFFORT topics (/scan, /livox/lidar/pointcloud) drops frames.
+-->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <AllowMulticast>spdp</AllowMulticast>
+    </General>
+    <Internal>
+      <Watermarks>
+        <WhcHigh>8MB</WhcHigh>
+      </Watermarks>
+    </Internal>
+  </Domain>
+</CycloneDDS>

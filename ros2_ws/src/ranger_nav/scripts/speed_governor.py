@@ -42,18 +42,18 @@ class SpeedGovernor(Node):
         p('lidar_x', 0.21)               # 雷达相对 base_link 的前向偏移 (m)
         p('front_x', 0.41)               # 车头到 base_link 中心 (m)
         p('rear_x', -0.41)               # 车尾到 base_link 中心 (m)
-        p('half_width', 0.30)            # 车体半宽 (m)
-        p('lateral_margin', 0.18)        # 扫掠走廊额外横向余量 (m)
-        p('v_narrow', 0.36)              # 极窄通道 (<=88cm, 侧边净空<=14cm) 低速稳滑档 (m/s)
+        p('half_width', 0.21)            # 核心防撞半宽 (容忍轻微侧面剐蹭, 重点保护正前方不碰撞)
+        p('lateral_margin', 0.05)        # 扫掠走廊额外横向余量 (m)
+        p('v_narrow', 0.36)              # 极窄通道低速稳滑档 (m/s)
         p('v_min', 0.54)                 # 标准机动档 (m/s)
         p('v_max', 0.96)                 # 空旷巡航档 (m/s)
         p('brake_decel', 0.65)           # 舒适制动减速度 (m/s^2)
         p('reaction_time', 0.85)         # 感知+规划+执行总反应时间 (s)
         p('obstacle_reaction_time', 1.2) # 动态障碍物接近速度的预留时间 (s)
         p('stop_buffer', 0.95)           # 减速至精细档时与障碍物保留的缓冲距离 (m)
-        p('side_clear_narrow', 0.14)     # 横向净空 <= 此值 (<=88cm 极窄通道) -> v_narrow
-        p('side_clear_low', 0.24)        # 横向净空 = 此值 (~108cm 通道) -> v_min
-        p('side_clear_high', 0.52)       # 横向净空 >= 此值 -> v_max
+        p('side_clear_narrow', 0.03)     # 仅贴墙极近时降入 v_narrow
+        p('side_clear_low', 0.08)        # 横向净空 = 此值 -> v_min
+        p('side_clear_high', 0.25)       # 横向净空 >= 此值 -> v_max
         p('lateral_accel_max', 0.8)      # 最大横向加速度 (m/s^2)
         p('lookahead', 5.0)              # 前向扫描距离 (m)
         p('rise_rate', 0.35)             # 每帧向上逼近目标速度的比例 (下降立即生效)

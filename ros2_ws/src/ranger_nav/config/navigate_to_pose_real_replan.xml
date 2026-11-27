@@ -1,31 +1,15 @@
 <!--
   Real-hardware Behavior Tree for AgileX Ranger Mini V3 (0.82m x 0.60m) + Livox Mid-360.
 
-  Route-1: event-triggered replanning + look-ahead anchor splicing, based on the OFFICIAL
-  nav2 pattern (navigate_w_replanning_only_if_path_becomes_invalid.xml merged with the
-  consistent-refresh variant nav_to_pose_with_consistent_replanning_and_if_path_becomes_invalid.xml):
+  Route-1: event-triggered replanning + forward-window inscribed validation + look-ahead
+  anchor splicing + Goal-aware known/unknown routing:
 
-  - 5 Hz RateController gates a Fallback:
-      * KeepCurrentPath (ReactiveSequence): SUCCESS while
-          (a) path is younger than 10s  [PathExpiringTimer, gentle map-freshness refresh]
-          (b) goal is unchanged          [GlobalUpdatedGoal]
-          (c) path is still collision-free in the global costmap [IsPathValid @5Hz]
-        -> NO planner call at all: zero-interruption continuous motion on clear corridors.
-      * ComputePathToPose only when (a)/(b)/(c) trips:
-        pedestrian lethal cells actually touching the current path, goal update, or 10s expiry.
-        This removes the blind 10Hz replanning that caused 592 replans / 4:59 min
-        (MPPI reference micro-jitter -> steering 顿挫) and bypass-side oscillation.
-        Replan reaction latency: <= 0.2s (5Hz check) + planning time.
-  - Look-ahead anchor splicing on the rare genuine replans is performed by the MPPI
-    controller itself at 20Hz warm start (PathHandler: closest-pose anchor + prune_distance
-    2.5m forward window, bounded by max_robot_pose_search_dist = local costmap size),
-    so the controller never re-receives truncated goal references (no FollowPath churn).
-  - FollowPath goal is re-sent by the humble FollowPath BT node only when {path} actually
-    changes; same-length no-op refreshes do not re-goal the action at all.
-  - Narrow-corridor-safe recovery sequence (preserved verbatim from the 13/13 baseline):
-    1) Clear both costmaps + gentle BackUp (0.25m @ 0.12 m/s) to pull rectangular corners
-       out of tight proximity without blind spinning in 70-80cm corridors.
-    2) Wait 1s before next retry (lets moving pedestrians pass & raytrace clear).
+  - Goal in KNOWN space (IsGoalInKnownSpace == SUCCESS):
+      Strictly plans and validates with GridBasedKnown (allow_unknown=false) so routes
+      never cut through unmapped unknown space.
+  - Goal in UNKNOWN space (IsGoalInKnownSpace == FAILURE):
+      Plans and validates with GridBased (allow_unknown=true) so the robot can explore
+      through unknown space toward the goal.
 -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
@@ -33,17 +17,57 @@
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="5.0">
           <RecoveryNode number_of_retries="2" name="ComputePathToPose">
-            <Fallback name="ReplanOnlyIfTriggered">
-              <ReactiveSequence name="KeepCurrentPath">
+            <Fallback name="SelectByGoalKnowledge">
+              <Sequence name="KnownGoalBranch">
+                <IsGoalInKnownSpace goal="{goal}"
+                                    costmap_topic="/global_costmap/costmap_raw"
+                                    transform_tolerance="0.8"/>
+                <Fallback name="KnownGoalPlanOrKeep">
+                  <ReactiveSequence name="KeepCurrentKnownPath">
+                    <Inverter>
+                      <PathExpiringTimer seconds="10" path="{path}"/>
+                    </Inverter>
+                    <Inverter>
+                      <GlobalUpdatedGoal/>
+                    </Inverter>
+                    <TruncatePathLocal input_path="{path}" output_path="{check_path}"
+                                       distance_forward="4.5" distance_backward="0.0"
+                                       robot_frame="base_link" transform_tolerance="0.8"
+                                       max_robot_pose_search_dist="5.0"/>
+                    <IsPathInscribedValid path="{check_path}"
+                                          costmap_topic="/global_costmap/costmap_raw"
+                                          max_cost="252" allow_unknown="false"
+                                          min_invalid_poses="2" transform_tolerance="0.8"/>
+                  </ReactiveSequence>
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBasedKnown"/>
+                </Fallback>
+              </Sequence>
+              <Sequence name="UnknownGoalBranch">
                 <Inverter>
-                  <PathExpiringTimer seconds="10" path="{path}"/>
+                  <IsGoalInKnownSpace goal="{goal}"
+                                      costmap_topic="/global_costmap/costmap_raw"
+                                      transform_tolerance="0.8"/>
                 </Inverter>
-                <Inverter>
-                  <GlobalUpdatedGoal/>
-                </Inverter>
-                <IsPathValid path="{path}"/>
-              </ReactiveSequence>
-              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+                <Fallback name="UnknownGoalPlanOrKeep">
+                  <ReactiveSequence name="KeepCurrentUnknownPath">
+                    <Inverter>
+                      <PathExpiringTimer seconds="10" path="{path}"/>
+                    </Inverter>
+                    <Inverter>
+                      <GlobalUpdatedGoal/>
+                    </Inverter>
+                    <TruncatePathLocal input_path="{path}" output_path="{check_path}"
+                                       distance_forward="4.5" distance_backward="0.0"
+                                       robot_frame="base_link" transform_tolerance="0.8"
+                                       max_robot_pose_search_dist="5.0"/>
+                    <IsPathInscribedValid path="{check_path}"
+                                          costmap_topic="/global_costmap/costmap_raw"
+                                          max_cost="252" allow_unknown="true"
+                                          min_invalid_poses="2" transform_tolerance="0.8"/>
+                  </ReactiveSequence>
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+                </Fallback>
+              </Sequence>
             </Fallback>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
           </RecoveryNode>

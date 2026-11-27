@@ -1,0 +1,5 @@
+<library path="ranger_known_free_cleanup_layer">
+  <class name="ranger_nav::KnownFreeCleanupLayer" type="ranger_nav::KnownFreeCleanupLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Clears isolated scan pinholes and robot-footprint NO_INFORMATION cells without eroding real unknown space.</description>
+  </class>
+</library>

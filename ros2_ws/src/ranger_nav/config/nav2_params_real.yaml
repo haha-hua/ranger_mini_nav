@@ -112,6 +112,7 @@ bt_navigator:
       - nav2_assisted_teleop_cancel_bt_node
       - nav2_drive_on_heading_cancel_bt_node
       - nav2_is_battery_charging_condition_bt_node
+      - ranger_is_path_inscribed_valid_bt_node
 
 bt_navigator_navigate_through_poses_rclcpp_node:
   ros__parameters:
@@ -152,7 +153,7 @@ controller_server:
       # 适度提高原地旋转触发阈值至 0.85 rad (~49°) 与提前退出阈值 0.24 rad (~14°):
       # <49° 斜入/小弯道一律由 MPPI 低速边前进边小幅度阿克曼转向, 避免窄道内误刹切 X 轮原地旋转;
       # 同时保留 >49° 真急弯 (90° 窄 T 字口/大掉头) 的安全旋转脱困能力
-      angular_dist_threshold: 0.85
+      angular_dist_threshold: 0.70
       angular_disengage_threshold: 0.24
       forward_sampling_distance: 0.48
       rotate_to_heading_angular_vel: 1.05
@@ -170,7 +171,7 @@ controller_server:
       iteration_count: 1
       retry_attempt_limit: 3
       prune_distance: 2.5
-      transform_tolerance: 0.50
+      transform_tolerance: 0.80
       temperature: 0.30
       gamma: 0.015
       motion_model: "Ackermann"
@@ -182,7 +183,7 @@ controller_server:
         trajectory_step: 5
         time_step: 3
       vx_max: 0.96
-      vx_min: -0.57
+      vx_min: -0.15
       vy_max: 0.0
       wz_max: 2.75
       ax_max: 1.5
@@ -198,8 +199,8 @@ controller_server:
         cost_weight: 4.0
       CostCritic:
         enabled: true
-        cost_weight: 2.0
-        critical_cost: 238.0
+        cost_weight: 1.4
+        critical_cost: 250.0
         consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 0.5
@@ -230,11 +231,11 @@ controller_server:
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
-        forward_preference: false
-        mode: 2
+        forward_preference: true
+        mode: 0
       PreferForwardCritic:
         enabled: true
-        cost_weight: 2.2
+        cost_weight: 6.0
         threshold_to_consider: 0.5
 
 local_costmap:
@@ -244,17 +245,16 @@ local_costmap:
       publish_frequency: 10.0
       global_frame: odom
       robot_base_frame: base_link
-      transform_tolerance: 0.50
+      transform_tolerance: 0.80
       use_sim_time: false
       rolling_window: true
       width: 5
       height: 5
       resolution: 0.05
-      # 前角方正 [+0.395, ±0.255] (外接圆 0.470m > 0.45m, 严防 90cm 直道原地误旋转剐蹭),
-      # 尾部适度倒角 [-0.30, ±0.255] -> [-0.34, ±0.16] 避免斜入 80cm 窄门及 90cm T 字口倒车转弯尾角拖滞
-      footprint: "[[0.395, 0.255], [0.395, -0.255], [-0.30, -0.255], [-0.34, -0.16], [-0.34, 0.16], [-0.30, 0.255]]"
+      # 重点保障正前方 (+0.405) 不碰撞, 侧面半宽收窄至 ±0.18m 以容忍轻微侧擦并畅通窄道
+      footprint: "[[0.405, 0.18], [0.405, -0.18], [-0.30, -0.18], [-0.34, -0.14], [-0.34, 0.14], [-0.30, 0.18]]"
       # 实车关闭 dynamic_layer (/scan_predicted): 实测真实办公室内桌腿/门框受 Mid-360 非重复扫描抖动影响会触发假性移动预测墙导致 MPPI 卡死;
-      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL (0.30s 极速衰减) + 事件触发重规划 (IsPathValid@5Hz, 仅在路径被实际封锁时换路) + SpeedGovernor TTC 处理
+      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL (0.30s 极速衰减) + 事件触发重规划 (TruncatePathLocal + IsPathInscribedValid@5Hz, 仅在前方路径被实际封锁时换路) + SpeedGovernor TTC 处理
       plugins: ["stvl_layer", "inflation_layer"]
       # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
       # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
@@ -271,7 +271,7 @@ local_costmap:
         combination_method: 1           # 1=Max
         origin_z: -0.6                  # 兼容缓下坡/俯仰与 FAST-LIO 轻微 Z 漂移, 地面已由 Patchwork++ 局部自适应滤净
         publish_voxel_map: true         # 可在 RViz 订阅 /local_costmap/voxel_grid 查看 3D 体素
-        transform_tolerance: 0.50
+        transform_tolerance: 0.80
         mapping_mode: false
         map_save_duration: 60.0
         observation_sources: lidar_mark lidar_clear
@@ -322,9 +322,9 @@ local_costmap:
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # 保留足够梯度让窄道稳定居中, 同时避免 70~80cm 窄门处过强排斥导致晃动
-        cost_scaling_factor: 9.0
-        inflation_radius: 0.52
+        # 缩小侧面膨胀范围并加快代价衰减, 让小车敢贴边通过窄通道
+        cost_scaling_factor: 12.0
+        inflation_radius: 0.35
       always_send_full_costmap: true
 
 global_costmap:
@@ -334,39 +334,23 @@ global_costmap:
       publish_frequency: 10.0
       global_frame: map
       robot_base_frame: base_link
-      transform_tolerance: 0.50
+      transform_tolerance: 0.80
       use_sim_time: false
       rolling_window: true
       width: 36
       height: 36
       resolution: 0.05
       track_unknown_space: true
-      footprint: "[[0.395, 0.255], [0.395, -0.255], [-0.395, -0.255], [-0.395, 0.255]]"
-      plugins: ["static_layer", "static_clear_layer", "stvl_layer", "inflation_layer"]
+      footprint: "[[0.405, 0.22], [0.405, -0.22], [-0.395, -0.22], [-0.395, 0.22]]"
+      plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
-      # 仅做自由空间射线擦除 (marking: false): 用于在建图模式下人走开后立即清除 static_layer(/map) 残影;
-      # 所有实时障碍物标记 100% 交由下方 3D STVL 层负责
-      static_clear_layer:
-        plugin: "nav2_costmap_2d::ObstacleLayer"
+      known_free_cleanup_layer:
+        plugin: "ranger_nav::KnownFreeCleanupLayer"
         enabled: true
-        track_unknown_space: true
-        combination_method: 0
-        footprint_clearing_enabled: true
-        observation_sources: scan_clear
-        scan_clear:
-          topic: /scan
-          max_obstacle_height: 2.0
-          clearing: true
-          marking: false
-          data_type: "LaserScan"
-          inf_is_valid: true
-          raytrace_max_range: 12.0
-          raytrace_min_range: 0.0
-          obstacle_max_range: 10.0
-          obstacle_min_range: 0.22
-          observation_persistence: 0.0
+        robot_clear_radius: 0.45
+        min_free_neighbors: 7
       stvl_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled: true
@@ -375,14 +359,14 @@ global_costmap:
         voxel_size: 0.05
         track_unknown_space: true
         mark_threshold: 0
-        update_footprint_enabled: true
-        combination_method: 1           # 1=Max: 叠加 3D 实时体素障碍, 绝不擦除量程外的静态地图墙体
+        update_footprint_enabled: false
+        combination_method: 1           # 1=Max: 仅叠加 3D 实时体素障碍, 严禁 2D/3D 射线擦除未知区或静态墙体
         origin_z: -0.6
         publish_voxel_map: false
-        transform_tolerance: 0.50
+        transform_tolerance: 0.80
         mapping_mode: false
         map_save_duration: 60.0
-        observation_sources: lidar_mark lidar_clear
+        observation_sources: lidar_mark
         lidar_mark:
           data_type: PointCloud2
           topic: /perception/obstacle_cloud
@@ -397,19 +381,6 @@ global_costmap:
           filter: "voxel"
           voxel_min_points: 0
           clear_after_reading: true
-        lidar_clear:
-          enabled: true
-          data_type: PointCloud2
-          topic: /perception/obstacle_cloud
-          marking: false
-          clearing: true
-          min_z: 0.22
-          max_z: 10.5
-          vertical_fov_angle: 1.05
-          vertical_fov_padding: 0.15
-          horizontal_fov_angle: 6.29
-          decay_acceleration: 10.0
-          model_type: 1
       dynamic_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
@@ -430,8 +401,8 @@ global_costmap:
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 8.5
-        inflation_radius: 0.58
+        cost_scaling_factor: 11.0
+        inflation_radius: 0.42
       always_send_full_costmap: true
 
 map_server:
@@ -449,12 +420,12 @@ map_saver:
 
 planner_server:
   ros__parameters:
-    # 事件触发重规划 (BT: IsPathValid@5Hz + PathExpiringTimer 10s + GlobalUpdatedGoal):
-    # 规划仅在 路径被实际封锁/目标更新/10s 过期 时发生, 不再按固定频率盲跑,
+    # 事件触发重规划 (BT: TruncatePathLocal 4.5m + IsPathInscribedValid@5Hz + PathExpiringTimer 10s + GlobalUpdatedGoal):
+    # 规划仅在 前方路径被实际封锁(与 SmacPlanner2D 同口径 cost>=253)/目标更新/10s 过期 时发生, 不再按固定频率盲跑,
     # 该值仅作日志参考, 不再代表连续重规划频率
     expected_planner_frequency: 1.0
     use_sim_time: false
-    planner_plugins: ["GridBased"]
+    planner_plugins: ["GridBased", "GridBasedKnown"]
     GridBased:
       plugin: "nav2_smac_planner/SmacPlanner2D"
       tolerance: 0.8
@@ -464,6 +435,22 @@ planner_server:
       max_iterations: 1000000
       max_on_approach_iterations: 1000
       # 远距离目标 (>10m, 绕多个弯) 在 36m 滚动窗口内搜索可能超过 0.5s, 给足时间避免"找不到路径"
+      max_planning_time: 2.0
+      cost_travel_multiplier: 3.5
+      use_final_approach_orientation: false
+      smoother:
+        max_iterations: 200
+        w_smooth: 0.25
+        w_data: 0.25
+        tolerance: 1.0e-10
+    GridBasedKnown:
+      plugin: "nav2_smac_planner/SmacPlanner2D"
+      tolerance: 0.8
+      downsample_costmap: false
+      downsampling_factor: 1
+      allow_unknown: false
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
       max_planning_time: 2.0
       cost_travel_multiplier: 3.5
       use_final_approach_orientation: false
@@ -499,7 +486,7 @@ behavior_server:
       plugin: "nav2_behaviors/Wait"
     global_frame: odom
     robot_base_frame: base_link
-    transform_tolerance: 0.50
+    transform_tolerance: 0.80
     use_sim_time: false
     simulate_ahead_time: 0.5
     max_rotational_vel: 1.0

@@ -9,6 +9,14 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+find_package(pluginlib REQUIRED)
+find_package(behaviortree_cpp_v3 REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(PCL REQUIRED COMPONENTS common filters kdtree search)
@@ -45,8 +53,40 @@ ament_target_dependencies(mid360_patchwork_filter_node
   pcl_conversions
 )
 
+add_library(ranger_is_path_inscribed_valid_bt_node SHARED
+  src/is_path_inscribed_valid_bt_node.cpp
+)
+target_compile_definitions(ranger_is_path_inscribed_valid_bt_node PRIVATE BT_PLUGIN_EXPORT)
+ament_target_dependencies(ranger_is_path_inscribed_valid_bt_node
+  rclcpp
+  geometry_msgs
+  nav_msgs
+  nav2_msgs
+  nav2_costmap_2d
+  behaviortree_cpp_v3
+  tf2
+  tf2_ros
+  tf2_geometry_msgs
+)
+
+add_library(ranger_known_free_cleanup_layer SHARED
+  src/known_free_cleanup_layer.cpp
+)
+ament_target_dependencies(ranger_known_free_cleanup_layer
+  rclcpp
+  nav2_costmap_2d
+  pluginlib
+)
+pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)
+
 install(TARGETS mid360_patchwork_filter_node
   DESTINATION lib/${PROJECT_NAME}
+)
+
+install(TARGETS ranger_is_path_inscribed_valid_bt_node ranger_known_free_cleanup_layer
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
 )
 
 install(DIRECTORY launch config maps urdf worlds rviz meshes
@@ -63,5 +103,20 @@ install(PROGRAMS
   scripts/obstacle_wall_accumulator.py
   scripts/pointcloud_ground_filter.py
   DESTINATION lib/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_is_path_inscribed_valid
+    test/test_is_path_inscribed_valid.cpp
+  )
+  ament_target_dependencies(test_is_path_inscribed_valid
+    rclcpp
+    nav_msgs
+    nav2_msgs
+    nav2_costmap_2d
+    behaviortree_cpp_v3
+    tf2_ros
+  )
+endif()
 
 ament_package()

@@ -41,7 +41,7 @@ def generate_launch_description():
         'world', default_value=os.path.join(pkg, 'worlds', 'ranger_world.sdf'),
         description='Gazebo world file')
     declare_map = DeclareLaunchArgument(
-        'map', default_value=os.path.join(pkg, 'maps', 'ranger_map.yaml'),
+        'map', default_value=os.path.join(pkg, 'maps', 'gazebo_world_map.yaml'),
         description='Static map matching the Gazebo world')
     declare_params = DeclareLaunchArgument(
         'params_file',
@@ -60,7 +60,7 @@ def generate_launch_description():
         'localization', default_value='icp',
         description='Localization method in nav mode: icp (3D point cloud matching) or amcl (2D scan matching)')
     declare_pcd = DeclareLaunchArgument(
-        'pcd_path', default_value=os.path.join(pkg, 'maps', 'ranger_map.pcd'),
+        'pcd_path', default_value=os.path.join(pkg, 'maps', 'gazebo_world_map.pcd'),
         description='Target 3D PCD pointcloud map file for ICP localization')
     declare_slam_params = DeclareLaunchArgument(
         'slam_params_file',

@@ -1,11 +1,14 @@
 import os
+from datetime import datetime
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
+    ExecuteProcess,
     IncludeLaunchDescription,
     OpaqueFunction,
+    SetEnvironmentVariable,
     TimerAction,
 )
 from launch.conditions import IfCondition
@@ -40,6 +43,65 @@ def _make_robot_state_publisher(context):
             name='robot_state_publisher',
             output='screen',
             parameters=[{'robot_description': robot_description, 'use_sim_time': False}],
+        )
+    ]
+
+
+def _make_bag_recorder(context):
+    if LaunchConfiguration('record_bag').perform(context).lower() != 'true':
+        return []
+
+    bag_dir = LaunchConfiguration('bag_dir').perform(context)
+    os.makedirs(bag_dir, exist_ok=True)
+    bag_name = 'real_mapping_' + datetime.now().strftime('%Y%m%d_%H%M%S')
+    bag_path = os.path.join(bag_dir, bag_name)
+
+    latest_link = os.path.join(bag_dir, 'latest')
+    tmp_link = os.path.join(bag_dir, '.latest_tmp')
+    try:
+        if os.path.lexists(tmp_link):
+            os.unlink(tmp_link)
+        os.symlink(bag_name, tmp_link)
+        os.replace(tmp_link, latest_link)
+    except OSError:
+        pass
+
+    topics = [
+        '/livox/lidar',
+        '/livox/lidar/pointcloud',
+        '/livox/imu',
+        '/wheel_odom',
+        '/odom',
+        '/Odometry',
+        '/scan',
+        '/scan_local',
+        '/perception/obstacle_cloud',
+        '/perception/obstacle_cloud_local',
+        '/tf',
+        '/tf_static',
+        '/map',
+        '/plan',
+        '/local_plan',
+        '/received_global_plan',
+        '/goal_pose',
+        '/goal_pose_safe',
+        '/cmd_vel_nav',
+        '/cmd_vel',
+        '/speed_limit',
+        '/rosout',
+        '/navigate_to_pose/_action/status',
+        '/navigate_to_pose/_action/feedback',
+    ]
+
+    return [
+        ExecuteProcess(
+            cmd=[
+                'ros2', 'bag', 'record',
+                '-o', bag_path,
+                '--polling-interval', '500',
+                '--max-cache-size', '104857600',
+            ] + topics,
+            output='screen',
         )
     ]
 
@@ -126,9 +188,16 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'enable_dynamic_predictor', default_value='false',
             description='Enable 2D LaserScan dynamic obstacle predictor (disabled by default on real cluttered rooms; STVL handles dynamic obstacles natively)'),
+        DeclareLaunchArgument(
+            'record_bag', default_value='false',
+            description='Record key sensor, perception, TF, and Nav2 topics to a rosbag2 archive'),
+        DeclareLaunchArgument(
+            'bag_dir', default_value='/home/haha_hua/small_car/bags',
+            description='Root directory where timestamped rosbag2 archives and bags/latest symlink are stored'),
     ]
 
     robot_state_publisher_action = OpaqueFunction(function=_make_robot_state_publisher)
+    bag_recorder_action = OpaqueFunction(function=_make_bag_recorder)
 
     joint_state_publisher = Node(
         package='joint_state_publisher',
@@ -363,13 +432,20 @@ def generate_launch_description():
         parameters=[{'use_sim_time': False}],
     )
 
-    return LaunchDescription(declarations + [
+    actions = list(declarations)
+    if not os.environ.get('CYCLONEDDS_URI'):
+        cyclone_cfg = os.path.join(pkg, 'config', 'cyclonedds_local.xml')
+        if os.path.isfile(cyclone_cfg):
+            actions.append(SetEnvironmentVariable('CYCLONEDDS_URI', f'file://{cyclone_cfg}'))
+
+    return LaunchDescription(actions + [
         robot_state_publisher_action,
         joint_state_publisher,
         livox_driver,
         ranger_chassis,
         odom_relay,
         TimerAction(period=2.5, actions=[mid360_perception]),
+        TimerAction(period=4.0, actions=[bag_recorder_action]),
         TimerAction(period=5.0, actions=[
             slam_toolbox,
             map_server,

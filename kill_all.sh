@@ -3,6 +3,16 @@
 
 echo ">>> 正在停止并清理所有 ROS 2 与 Gazebo 残留进程..."
 
+# 0. 先向 ros2 bag record 发送 SIGINT 等待其落盘 metadata.yaml 与 .db3, 防止直接 kill -9 损坏录包
+if pgrep -f "ros2 bag record" >/dev/null 2>&1; then
+    echo ">>> 正在安全保存 rosbag 录制数据..."
+    pkill -INT -f "ros2 bag record" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+        pgrep -f "ros2 bag record" >/dev/null 2>&1 || break
+        sleep 0.2
+    done
+fi
+
 # 1. 停止 ROS 2 守护进程
 ros2 daemon stop 2>/dev/null || true
 

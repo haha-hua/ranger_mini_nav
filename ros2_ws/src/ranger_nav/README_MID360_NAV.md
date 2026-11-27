@@ -137,7 +137,7 @@ ros2 run ranger_nav send_goals.py
   - `config/fastlio_mid360_real.yaml`：3D 激光惯性里程计（`lidar_type: 1`）。
   - `config/segmentation_real.yaml`：地面分割 + `82×60cm` 矩形车身精准自滤除（`r_min: 0.22m`）。
   - `config/nav2_params_real.yaml`：`SmacPlanner2D` 全局规划 + `RotationShimController`（大角度原地自转对齐）+ `MPPIController`（`Ackermann` `min_turning_r: 0.48m` 匹配实车双阿克曼转向）。
-  - `config/navigate_to_pose_real_replan.xml`：路线1 事件触发重规划行为树（官方 `navigate_w_replanning_only_if_path_becomes_invalid` 模式：`5Hz IsPathValid + PathExpiringTimer 10s + GlobalUpdatedGoal`，仅路径被实际封锁/目标更新/过期才换路，无障碍零打断）与窄道安全恢复。
+  - `config/navigate_to_pose_real_replan.xml`：路线1 事件触发重规划行为树（`5Hz TruncatePathLocal 4.5m + IsPathInscribedValid` 与 `SmacPlanner2D` 同口径 `cost<=252` 校验 + `PathExpiringTimer 10s + GlobalUpdatedGoal`，仅前方路径被实际封锁/目标更新/过期才换路，无障碍零打断，并保留 13/13 窄道安全恢复）。
 
 ### 6.2 实车标准操作步骤
 
@@ -156,6 +156,12 @@ ros2 run ranger_nav send_goals.py
    ros2 launch ranger_nav real_mapping.launch.py navigation:=true
    ```
    待 RViz2 自动弹出后，点击顶部工具栏 **`Nav2 Goal`**（或 `2D Goal Pose`）在地图上点击拖拽即可自主避障前往目标点。
+   - **自动录包分析**：`real_mapping.launch.py` 默认开启 `record_bag:=true`，会在 `/home/haha_hua/small_car/bags/real_mapping_<时间戳>` 自动录制核心传感器、TF、感知与 Nav2 规划/控制/日志话题，并更新软链接 `/home/haha_hua/small_car/bags/latest`；如需关闭可加 `record_bag:=false`。结束时用 `Ctrl+C` 或 `./kill_all.sh` 会自动先 `SIGINT` 安全落盘再退出，离线可直接回放分析：
+     ```bash
+     source /home/haha_hua/small_car/setup_env.sh
+     ros2 bag info /home/haha_hua/small_car/bags/latest
+     ros2 bag play /home/haha_hua/small_car/bags/latest
+     ```
 
 3. **（可选）保存建好的 3D + 2D 地图**：
    在建图终端保持运行的情况下，新开一个终端执行：

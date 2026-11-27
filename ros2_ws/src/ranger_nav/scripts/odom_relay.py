@@ -38,6 +38,7 @@ class OdomRelay(Node):
         self.declare_parameter('lidar_z', 0.20)
         self.declare_parameter('lidar_z_offset', 0.51)
         self.declare_parameter('publish_tf', False)  # TF is published by FAST-LIO (lidar_odom -> base_link)
+        self.declare_parameter('publish_lidar_odom_tf', False)  # Must stay False when FAST-LIO publishes lidar_odom -> base_link
         self.declare_parameter('scan_frame', 'laser_link')
         self.declare_parameter('scan_in', '/scan_raw')
         self.declare_parameter('scan_out', '/scan')
@@ -54,6 +55,7 @@ class OdomRelay(Node):
         self.lidar_z = float(self.get_parameter('lidar_z').value)
         self.lidar_z_offset = float(self.get_parameter('lidar_z_offset').value)
         self.publish_tf = self.get_parameter('publish_tf').value
+        self.publish_lidar_odom_tf = bool(self.get_parameter('publish_lidar_odom_tf').value)
         self.scan_frame = self.get_parameter('scan_frame').value
         self.livox_frame = self.get_parameter('livox_frame').value
         self.relay_raw_sensors = bool(self.get_parameter('relay_raw_sensors').value)
@@ -97,9 +99,10 @@ class OdomRelay(Node):
             self.create_subscription(
                 LaserScan, self.get_parameter('scan_out').value, self.real_scan_cb, qos_profile_sensor_data)
 
-            # 50 Hz high-rate TF interpolator (lidar_odom -> base_link) to prevent 100ms
-            # Extrapolation Error stalls in RotationShimController during 10 Hz replanning.
-            self.tf_freshen_timer = self.create_timer(0.02, self.tf_freshen_cb)
+            # Do NOT publish duplicate lidar_odom -> base_link TF alongside FAST-LIO unless explicitly enabled:
+            # dual publishers on the same TF edge at skewed timestamps corrupt slam_toolbox scan-pose lookups.
+            if self.publish_lidar_odom_tf:
+                self.tf_freshen_timer = self.create_timer(0.02, self.tf_freshen_cb)
 
         if self.relay_raw_sensors:
             self.tf_pub = self.create_publisher(TFMessage, '/tf', 30)
@@ -211,8 +214,13 @@ class OdomRelay(Node):
         nz = qw * sz + qz * cz
         nw = qw * cz - qz * sz
 
+        stamp_out_s = self.last_fl_stamp_s + dt
+        sec = int(stamp_out_s)
+        nsec = int((stamp_out_s - sec) * 1_000_000_000)
+
         t = TransformStamped()
-        t.header.stamp = now_clock.to_msg()
+        t.header.stamp.sec = sec
+        t.header.stamp.nanosec = nsec
         t.header.frame_id = 'lidar_odom'
         t.child_frame_id = self.base_frame
         t.transform.translation.x = pred_x
@@ -314,7 +322,8 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

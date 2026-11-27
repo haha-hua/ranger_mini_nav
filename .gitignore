@@ -14,10 +14,11 @@ ros2_ws/log/
 *.tar.gz
 *.deb
 
-# Logs
+# Logs & recorded rosbags
 logs/*.log
 logs/ros/
 logs/gazebo/
+bags/
 
 # Python cache
 __pycache__/
