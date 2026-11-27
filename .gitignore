@@ -15,9 +15,7 @@ ros2_ws/log/
 *.deb
 
 # Logs & recorded rosbags
-logs/*.log
-logs/ros/
-logs/gazebo/
+logs/
 bags/
 
 # Python cache
