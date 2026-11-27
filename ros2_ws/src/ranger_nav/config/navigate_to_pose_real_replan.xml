@@ -20,10 +20,12 @@
             <Fallback name="SelectByGoalKnowledge">
               <Sequence name="KnownGoalBranch">
                 <IsGoalInKnownSpace goal="{goal}"
+                                    map_topic="/map"
                                     costmap_topic="/global_costmap/costmap_raw"
                                     transform_tolerance="0.8"/>
                 <Fallback name="KnownGoalPlanOrKeep">
                   <ReactiveSequence name="KeepCurrentKnownPath">
+                    <IsPathNonEmpty path="{path}"/>
                     <Inverter>
                       <PathExpiringTimer seconds="10" path="{path}"/>
                     </Inverter>
@@ -45,11 +47,13 @@
               <Sequence name="UnknownGoalBranch">
                 <Inverter>
                   <IsGoalInKnownSpace goal="{goal}"
+                                      map_topic="/map"
                                       costmap_topic="/global_costmap/costmap_raw"
                                       transform_tolerance="0.8"/>
                 </Inverter>
                 <Fallback name="UnknownGoalPlanOrKeep">
                   <ReactiveSequence name="KeepCurrentUnknownPath">
+                    <IsPathNonEmpty path="{path}"/>
                     <Inverter>
                       <PathExpiringTimer seconds="10" path="{path}"/>
                     </Inverter>

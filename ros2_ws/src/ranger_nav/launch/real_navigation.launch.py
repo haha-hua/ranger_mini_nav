@@ -295,7 +295,7 @@ def generate_launch_description():
             'use_imu_filter': 'false',
             'lidar_z_offset': lidar_z_offset,
             'range_min': '0.22',
-            'scan_min_height': '-0.52',
+            'scan_min_height': '-0.35',
             'scan_max_height': '0.22',
             'min_height_above_ground': min_height_above_ground,
         }.items(),

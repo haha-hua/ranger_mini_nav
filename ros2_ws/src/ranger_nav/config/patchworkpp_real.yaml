@@ -38,6 +38,7 @@ mid360_patchwork_filter:
       residual_ground_filter: true
       residual_ground_margin: 0.09
       residual_ground_patch_radius: 3.5
+      min_obstacle_height_above_ground: 0.20 # 仅保留高于自适应拟合地面 0.20m 以上的物体, 滤除低矮杂物与地板边缘噪点
 
     # 2) 自车 CropBox 过滤 (在 Patchwork++ 输出的非地面点云上执行，livox_frame 坐标系)
     #    车长 0.82m × 车宽 0.60m，雷达位于 base_link (+0.21, 0, +0.20)
@@ -51,11 +52,12 @@ mid360_patchwork_filter:
       z_min: -0.60
       z_max: 0.35
 
-    # 工作空间包络 (livox_frame 坐标系，实测雷达离地 ~0.50m 且与车顶齐平):
-    # 实车最高约 0.52m，z_max=0.22 (离地 ~0.72m，留 ~20cm 顶空余量) 防止 0.75m+ 桌面/椅背投影压窄通道
+    # 工作空间包络 (livox_frame 坐标系，实测雷达离地 ~0.51m):
+    # 下限兜底 z_min=-0.38 (平地离地 ~0.13m, 正常坡面由 min_obstacle_height_above_ground=0.20m 精准截断)
+    # 上限 z_max=0.22 (离地 ~0.73m, 留 ~20cm 顶空余量) 防止 0.75m+ 桌面/椅背投影压窄通道
     workspace:
-      z_min: -0.58            # 低于地面 8cm 以下的镜面鬼影点直接剔除
-      z_max: 0.22             # 离地约 0.72m 以上悬空桌面/椅背/门楣不进入障碍物，墙体/桌腿/人腿 100% 保留
+      z_min: -0.38            # 低于雷达 38cm 以下点剔除 (滤除地下鬼影并配合 0.20m 地面阈值兜底)
+      z_max: 0.22             # 离地约 0.73m 以上悬空桌面/椅背/门楣不进入障碍物，墙体/桌腿/人腿 100% 保留
       range_min: 0.22
       range_max: 20.0
 

@@ -10,6 +10,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_msgs/msg/costmap.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "tf2_ros/buffer.h"
@@ -276,6 +277,112 @@ TEST_F(IsPathInscribedValidTest, GoalInKnownSpaceDistinguishesKnownAndUnknown)
   goal.pose.position.y = 5.00;
   blackboard_->set("goal", goal);
   EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
+}
+
+TEST_F(IsPathInscribedValidTest, GoalInKnownSpaceIgnoresClearedCostmapTransientAndPrefersMap)
+{
+  // 1) Costmap fallback: publish known left half, then simulate ClearEntireCostmap all-255 transient
+  auto cm = makeGridCostmap(40, 40, 0.05f, 0.0, 0.0, nav2_costmap_2d::NO_INFORMATION);
+  for (uint32_t y = 0; y < 40; ++y) {
+    for (uint32_t x = 0; x < 20; ++x) {
+      setCell(cm, x, y, nav2_costmap_2d::FREE_SPACE);
+    }
+  }
+  publishAndWait(cm);
+
+  const std::string fallback_xml =
+    "<root main_tree_to_execute=\"FallbackGoalTree\">"
+    "  <BehaviorTree ID=\"FallbackGoalTree\">"
+    "    <IsGoalInKnownSpace goal=\"{goal}\" map_topic=\"\""
+    "      costmap_topic=\"/test/global_costmap/costmap_raw\"/>"
+    "  </BehaviorTree>"
+    "</root>";
+  auto fallback_tree = factory_.createTreeFromText(fallback_xml, blackboard_);
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header.frame_id = "map";
+  goal.pose.orientation.w = 1.0;
+  goal.pose.position.x = 0.25;
+  goal.pose.position.y = 0.50;
+  blackboard_->set("goal", goal);
+  EXPECT_EQ(fallback_tree.tickRoot(), BT::NodeStatus::SUCCESS);
+
+  // Transient all-255 frame must be ignored once a valid known costmap was seen
+  auto cleared_cm = makeGridCostmap(40, 40, 0.05f, 0.0, 0.0, nav2_costmap_2d::NO_INFORMATION);
+  publishAndWait(cleared_cm);
+  EXPECT_EQ(fallback_tree.tickRoot(), BT::NodeStatus::SUCCESS);
+
+  // 2) OccupancyGrid (/test/map) preferred even while costmap stays all-255
+  auto map_pub = node_->create_publisher<nav_msgs::msg::OccupancyGrid>(
+    "/test/map", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
+  nav_msgs::msg::OccupancyGrid grid;
+  grid.header.frame_id = "map";
+  grid.info.resolution = 0.05f;
+  grid.info.width = 40;
+  grid.info.height = 40;
+  grid.data.assign(40 * 40, -1);
+  for (uint32_t y = 0; y < 40; ++y) {
+    for (uint32_t x = 0; x < 20; ++x) {
+      grid.data[y * 40 + x] = (x == 10) ? 100 : 0;  // occupied & free are both known
+    }
+  }
+  map_pub->publish(grid);
+  for (int i = 0; i < 10; ++i) {
+    rclcpp::spin_some(node_);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+
+  const std::string map_xml =
+    "<root main_tree_to_execute=\"MapGoalTree\">"
+    "  <BehaviorTree ID=\"MapGoalTree\">"
+    "    <IsGoalInKnownSpace goal=\"{goal}\" map_topic=\"/test/map\""
+    "      costmap_topic=\"/test/global_costmap/costmap_raw\"/>"
+    "  </BehaviorTree>"
+    "</root>";
+  auto map_tree = factory_.createTreeFromText(map_xml, blackboard_);
+
+  // Known free cell
+  goal.pose.position.x = 0.25;
+  goal.pose.position.y = 0.50;
+  blackboard_->set("goal", goal);
+  EXPECT_EQ(map_tree.tickRoot(), BT::NodeStatus::SUCCESS);
+
+  // Known occupied cell (x=10 -> 0.525m) -> still mapped known space
+  goal.pose.position.x = 0.525;
+  goal.pose.position.y = 0.50;
+  blackboard_->set("goal", goal);
+  EXPECT_EQ(map_tree.tickRoot(), BT::NodeStatus::SUCCESS);
+
+  // Unmapped right half -> FAILURE
+  goal.pose.position.x = 1.50;
+  goal.pose.position.y = 1.00;
+  blackboard_->set("goal", goal);
+  EXPECT_EQ(map_tree.tickRoot(), BT::NodeStatus::FAILURE);
+}
+
+TEST_F(IsPathInscribedValidTest, IsPathNonEmptyRejectsEmptyAndFramelessPaths)
+{
+  const std::string xml =
+    "<root main_tree_to_execute=\"NonEmptyTree\">"
+    "  <BehaviorTree ID=\"NonEmptyTree\">"
+    "    <IsPathNonEmpty path=\"{path}\"/>"
+    "  </BehaviorTree>"
+    "</root>";
+  auto tree = factory_.createTreeFromText(xml, blackboard_);
+
+  nav_msgs::msg::Path p;
+  p.header.frame_id = "map";
+  blackboard_->set("path", p);
+  EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
+
+  p = makePath({{0.0, 0.0}, {1.0, 0.0}});
+  p.header.frame_id = "";
+  blackboard_->set("path", p);
+  EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
+
+  p.header.frame_id = "map";
+  blackboard_->set("path", p);
+  EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::SUCCESS);
 }
 
 int main(int argc, char ** argv)

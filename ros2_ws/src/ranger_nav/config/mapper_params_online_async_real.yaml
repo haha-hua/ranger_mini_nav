@@ -37,31 +37,32 @@ slam_toolbox:
     minimum_travel_heading: 0.15
     scan_buffer_size: 10
     scan_buffer_maximum_scan_distance: 12.0
-    link_match_minimum_response_fine: 0.1
+    # 配合 FAST-LIO2 高精度里程计先验: 严厉收紧 2D 扫描匹配阈值与回环准入, 禁止低分时扩窗硬凑 20°~41° 误匹配
+    link_match_minimum_response_fine: 0.40
     link_scan_maximum_distance: 2.0
     loop_search_maximum_distance: 3.5
     do_loop_closing: true
-    loop_match_minimum_chain_size: 10
-    loop_match_maximum_variance_coarse: 3.0
-    loop_match_minimum_response_coarse: 0.35
-    loop_match_minimum_response_fine: 0.45
+    loop_match_minimum_chain_size: 12
+    loop_match_maximum_variance_coarse: 0.40
+    loop_match_minimum_response_coarse: 0.55
+    loop_match_minimum_response_fine: 0.65
 
-    # Correlation Parameters
-    correlation_search_space_dimension: 0.5
+    # Correlation Parameters (search dimension must remain an even multiple of resolution for Karto CorrelationGrid)
+    correlation_search_space_dimension: 0.40
     correlation_search_space_resolution: 0.01
     correlation_search_space_smear_deviation: 0.1
 
     # Loop Closure Parameters
-    loop_search_space_dimension: 8.0
+    loop_search_space_dimension: 5.0
     loop_search_space_resolution: 0.05
     loop_search_space_smear_deviation: 0.03
 
-    # Scan Matcher Parameters
-    distance_variance_penalty: 0.5
-    angle_variance_penalty: 1.0
+    # Scan Matcher Parameters (karto variance: 越小表示越信任 FAST-LIO2 里程计先验, 越大越放任 2D 偏离)
+    distance_variance_penalty: 0.20
+    angle_variance_penalty: 0.04
     fine_search_angle_offset: 0.00349
-    coarse_search_angle_offset: 0.349
-    coarse_angle_resolution: 0.0349
-    minimum_angle_penalty: 0.9
-    minimum_distance_penalty: 0.5
-    use_response_expansion: true
+    coarse_search_angle_offset: 0.08
+    coarse_angle_resolution: 0.02
+    minimum_angle_penalty: 0.35
+    minimum_distance_penalty: 0.35
+    use_response_expansion: false

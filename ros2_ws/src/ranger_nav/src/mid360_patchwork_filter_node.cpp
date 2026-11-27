@@ -141,6 +141,8 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
     residual_gnd_margin_ = static_cast<float>(declare_parameter<double>("patchworkpp.residual_ground_margin", 0.08));
     residual_gnd_patch_radius_ =
         static_cast<float>(declare_parameter<double>("patchworkpp.residual_ground_patch_radius", 3.5));
+    min_obs_height_above_ground_ = static_cast<float>(
+        declare_parameter<double>("patchworkpp.min_obstacle_height_above_ground", residual_gnd_margin_));
 
     // 2. Self-vehicle CropBox (livox_frame; negative crop removes ego chassis/mast/grazing tail)
     //    Ranger Mini V3: 0.82m x 0.60m, lidar at (+0.21, 0, +0.20) wrt base_link.
@@ -204,9 +206,10 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
     RCLCPP_INFO(
         get_logger(),
         "Mid360PatchworkFilterNode ready: %s -> [%s, %s] | "
-        "Patchwork++(h=%.2fm, th_dist=%.2fm) -> CropBox(%s) -> Mid360Tag(%s: s<=%d a<=%d o<=%d) -> ROR(%s: r=%.2fm k=%d)",
+        "Patchwork++(h=%.2fm, th_dist=%.2fm, min_obs_h=%.2fm) -> CropBox(%s) -> Mid360Tag(%s: s<=%d a<=%d o<=%d) -> ROR(%s: r=%.2fm k=%d)",
         input_topic_.c_str(), output_topic_.c_str(), local_output_topic_.c_str(),
         pw_params.sensor_height, pw_params.th_dist,
+        std::max(residual_gnd_margin_, min_obs_height_above_ground_),
         crop_enabled_ ? "on" : "off",
         tag_filter_enabled_ ? "on" : "off", max_spatial_conf_, max_atmos_conf_, max_other_conf_,
         ror_enabled_ ? "on" : "off", ror_radius_, ror_min_neighbors_);
@@ -401,6 +404,8 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
     nonground_cloud->points.reserve(static_cast<std::size_t>(nonground_idx.size()));
     nonground_tags.reserve(static_cast<std::size_t>(nonground_idx.size()));
     const float patch_r2_max = residual_gnd_patch_radius_ * residual_gnd_patch_radius_;
+    const float min_obs_h = std::max(residual_gnd_margin_, min_obs_height_above_ground_);
+    const float check_global_h_max = std::max(0.35f, min_obs_h + 0.15f);
     for (Eigen::Index k = 0; k < nonground_idx.size(); ++k) {
       const int ni = nonground_idx(k);
       if (ni < 0 || static_cast<std::size_t>(ni) >= raw_pts.size()) continue;
@@ -408,7 +413,7 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
       if (residual_gnd_enabled_ && has_global_plane) {
         const Eigen::Vector3f pt(rp.x, rp.y, rp.z);
         const float h_global = global_n.dot(pt - global_c);
-        if (h_global < 0.35f) {
+        if (h_global < check_global_h_max) {
           float h_local = h_global;
           float best_d2 = patch_r2_max;
           for (const auto &pl : valid_planes) {
@@ -420,7 +425,7 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
               h_local = pl.n.dot(pt - pl.c);
             }
           }
-          if (h_local <= residual_gnd_margin_) {
+          if (h_local <= min_obs_h) {
             continue;
           }
         }
@@ -550,6 +555,7 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
   bool residual_gnd_enabled_{true};
   float residual_gnd_margin_{0.08f};
   float residual_gnd_patch_radius_{3.5f};
+  float min_obs_height_above_ground_{0.08f};
 
   bool crop_enabled_{true};
   float crop_min_x_{-0.73f}, crop_max_x_{0.24f};

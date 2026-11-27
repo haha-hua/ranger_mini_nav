@@ -313,13 +313,29 @@ planner_server:
   ros__parameters:
     expected_planner_frequency: 1.0
     use_sim_time: true
-    planner_plugins: ["GridBased"]
+    planner_plugins: ["GridBased", "GridBasedKnown"]
     GridBased:
       plugin: "nav2_smac_planner/SmacPlanner2D"
       tolerance: 0.5
       downsample_costmap: false
       downsampling_factor: 1
       allow_unknown: true
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 2.0
+      cost_travel_multiplier: 3.5
+      use_final_approach_orientation: false
+      smoother:
+        max_iterations: 200
+        w_smooth: 0.25
+        w_data: 0.25
+        tolerance: 1.0e-10
+    GridBasedKnown:
+      plugin: "nav2_smac_planner/SmacPlanner2D"
+      tolerance: 0.5
+      downsample_costmap: false
+      downsampling_factor: 1
+      allow_unknown: false
       max_iterations: 1000000
       max_on_approach_iterations: 1000
       max_planning_time: 2.0
