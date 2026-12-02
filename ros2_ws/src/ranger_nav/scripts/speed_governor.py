@@ -44,8 +44,9 @@ class SpeedGovernor(Node):
         p('rear_x', -0.41)               # 车尾到 base_link 中心 (m)
         p('half_width', 0.30)            # 1:1 对齐真实车体半宽 (0.60m / 2), 精准衡量侧面真实净空
         p('lateral_margin', 0.04)        # 前向扫掠走廊额外横向余量 (m)
-        p('v_narrow', 0.18)              # 极窄通道精细慢速档 (m/s), 留足转向纠偏时间防止蹭边
-        p('v_min', 0.42)                 # 标准机动档 (m/s)
+        p('v_narrow', 0.18)              # 极窄双侧通道精细慢速档 (m/s), 留足转向纠偏时间防止蹭边
+        p('v_dodge', 0.36)               # 单侧障碍/宽廊绕行机动下限 (m/s), 保证阿克曼转向角速度充足避让迎面行人
+        p('v_min', 0.44)                 # 标准机动档 (m/s)
         p('v_max', 0.96)                 # 空旷巡航档 (m/s)
         p('brake_decel', 0.65)           # 舒适制动减速度 (m/s^2)
         p('reaction_time', 0.85)         # 感知+规划+执行总反应时间 (s)
@@ -66,6 +67,7 @@ class SpeedGovernor(Node):
         self.half_w = float(g('half_width'))
         self.corridor_half = self.half_w + float(g('lateral_margin'))
         self.v_narrow = float(g('v_narrow'))
+        self.v_dodge = float(g('v_dodge'))
         self.v_min = float(g('v_min'))
         self.v_max = float(g('v_max'))
         self.a_brake = float(g('brake_decel'))
@@ -158,13 +160,27 @@ class SpeedGovernor(Node):
         keep = x > self.rear_x
         x, y = x[keep], y[keep]
 
-        # 1) 横向净空 (车身长度 + 前方 1.2m 范围内, 排除车身内部可能残留的零星反射点)
-        side = (x >= self.rear_x) & (x <= self.front_x + 1.2) & (np.abs(y) >= max(0.05, self.half_w - 0.04))
-        c_side = float(np.min(np.abs(y[side])) - self.half_w) if np.any(side) else 1.0
-        if c_side <= self.c_low:
+        # 1) 横向净空: 左右分测，区分“双侧受限的真窄道”与“宽廊单侧绕行/迎面行人”
+        #    只看车身侧翼及车头前 0.55m，避免把 1.2m 前方迎面走来的行人误判成贴身窄墙把速度锁死在 0.18 m/s
+        side_x = (x >= self.rear_x) & (x <= self.front_x + 0.55)
+        y_min_side = max(0.05, self.half_w - 0.04)
+        left_mask = side_x & (y >= y_min_side)
+        right_mask = side_x & (y <= -y_min_side)
+        c_left = float(np.min(y[left_mask]) - self.half_w) if np.any(left_mask) else 1.0
+        c_right = float(np.min(-y[right_mask]) - self.half_w) if np.any(right_mask) else 1.0
+        c_side = min(c_left, c_right)
+        c_total = max(0.0, c_left) + max(0.0, c_right)
+
+        if c_total <= 2.0 * self.c_low and c_side <= self.c_low:
+            # 双侧均受限的真实窄道 (如 72~90cm 通道): 平滑降至极窄慢速档 v_narrow
             ratio_n = min(1.0, max(0.0, (c_side - self.c_narrow) / max(1e-3, self.c_low - self.c_narrow)))
             v_side = self.v_narrow + (self.v_min - self.v_narrow) * ratio_n
             v_floor = v_side
+        elif c_side <= self.c_low:
+            # 仅单侧贴近、另一侧留有绕行空间 (如 2m 走廊遇到迎面行人): 保持 >= v_dodge 以保留足够阿克曼角速度避让
+            ratio_d = min(1.0, max(0.0, (c_side - self.c_narrow) / max(1e-3, self.c_low - self.c_narrow)))
+            v_side = self.v_dodge + (self.v_min - self.v_dodge) * ratio_d
+            v_floor = self.v_dodge
         else:
             ratio = min(1.0, max(0.0, (c_side - self.c_low) / (self.c_high - self.c_low)))
             v_side = self.v_min + (self.v_max - self.v_min) * ratio

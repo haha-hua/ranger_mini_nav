@@ -42,7 +42,8 @@ mid360_patchwork_filter:
 
     # 2) 自车 CropBox 过滤 (在 Patchwork++ 输出的非地面点云上执行，livox_frame 坐标系)
     #    车长 0.82m × 车宽 0.60m，雷达位于 base_link (+0.21, 0, +0.20)
-    #    严格贴合真实车身包络 (x∈[-0.64,+0.22], y∈[-0.305,+0.305], z<=+0.05), 避免贴墙 4cm 内障碍物被误删导致近墙隐身
+    #    水平严格贴合真实车身 (x∈[-0.64,+0.22], y∈[-0.305,+0.305]) 避免近墙被误删;
+    #    z_max=0.35 完整罩住雷达后方实测 z<=0.181m 的车顶支架/机箱结构，杜绝自车假障碍导致 Starting point in lethal space
     self_crop:
       enabled: true
       x_min: -0.64
@@ -50,7 +51,7 @@ mid360_patchwork_filter:
       y_min: -0.305
       y_max: 0.305
       z_min: -0.60
-      z_max: 0.05
+      z_max: 0.35
 
     # 工作空间包络 (livox_frame 坐标系，实测雷达离地 ~0.51m):
     # 下限兜底 z_min=-0.38 (平地离地 ~0.13m, 正常坡面由 min_obstacle_height_above_ground=0.20m 精准截断)

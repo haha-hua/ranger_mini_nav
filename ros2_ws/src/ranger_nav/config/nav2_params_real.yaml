@@ -154,9 +154,9 @@ controller_server:
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
       # 20Hz 热启动优化器即"前瞻锚点拼接"层: PathHandler 以最近点为锚保留前向 prune_distance=2.5m
       # 参考窗口, 重规划换路时由热启动轨迹平滑过渡, 全程无速度中断
-      time_steps: 36
+      time_steps: 32
       model_dt: 0.05
-      batch_size: 1200
+      batch_size: 1000
       iteration_count: 1
       retry_attempt_limit: 3
       prune_distance: 2.5
@@ -181,7 +181,7 @@ controller_server:
       az_max: 3.5
       vx_std: 0.22
       vy_std: 0.0
-      wz_std: 0.35
+      wz_std: 0.40
       critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
       ConstraintCritic:
         enabled: true
@@ -189,12 +189,11 @@ controller_server:
       CostCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 2.8
-        # 真实 0.82x0.60m 包络下, 车边进入 <0.30m 内切带(cost=253)在 <1.20m 窄道中不可避免:
-        # 仅对真正碰撞(LETHAL=254)施加 1e6 硬拦截, 大幅压低 253 近碰撞悬崖惩罚(并设 near_collision_cost=254),
-        # 彻底解决“对齐真实车宽就不敢进窄道”的死结
-        near_collision_cost: 254
-        critical_cost: 15.0
+        cost_weight: 3.5
+        # Humble 1.1.20 CostCritic 不支持 near_collision_cost (内部固定按 INSCRIBED=253 触发 critical_cost):
+        # 将 critical_cost 设为 55.0 (远低于默认 300 保证 72/80cm 窄门敢进入, 同时比 15.0 强 3.7x 保障迎面动态行人及时让行),
+        # 真正碰撞 (LETHAL=254) 仍由 collision_cost=1e6 100% 硬拦截
+        critical_cost: 55.0
         consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 0.5
@@ -210,14 +209,15 @@ controller_server:
         threshold_to_consider: 0.5
       PathAlignCritic:
         enabled: true
-        cost_weight: 10.0
-        max_path_occupancy_ratio: 0.08
+        cost_weight: 7.5
+        # 调低占用解除阈值至 0.04: 一旦迎面行人/障碍占据前方路径即刻释放中线牵引, 让 MPPI 顺畅侧偏绕行
+        max_path_occupancy_ratio: 0.04
         trajectory_point_step: 2
         threshold_to_consider: 0.5
-        offset_from_furthest: 8
+        offset_from_furthest: 6
       PathFollowCritic:
         enabled: true
-        cost_weight: 7.5
+        cost_weight: 7.2
         offset_from_furthest: 6
         threshold_to_consider: 0.5
       PathAngleCritic:
@@ -339,8 +339,10 @@ global_costmap:
       height: 36
       resolution: 0.05
       track_unknown_space: true
-      # 1:1 对齐真实车体尺寸 (0.82m x 0.60m), 供 SmacPlannerHybrid 按真实 SE(2) 多边形精确校验转弯扫角
-      footprint: "[[0.41, 0.30], [0.41, -0.30], [-0.41, -0.30], [-0.41, 0.30]]"
+      # 全局 0.05m 静态 SLAM 地图存在 1 格 (5cm) 墙体离散加厚噪声 (实测 m405 窄道在 5cm 网格里净空仅 0.58~0.64m):
+      # 全局侧宽留出 1 格 (5cm) 建图噪声容差设为 ±0.25m、长 ±0.39m，避免真实走廊被 5cm 噪点捏断或起点微偏误报致命；
+      # 实时 2.5cm 局部代价地图 (local_costmap) 仍严格锁死 1:1 真实 0.82m x 0.60m 轮廓守住零擦碰硬底线
+      footprint: "[[0.39, 0.25], [0.39, -0.25], [-0.39, -0.25], [-0.39, 0.25]]"
       plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
@@ -349,7 +351,7 @@ global_costmap:
         plugin: "ranger_nav::KnownFreeCleanupLayer"
         enabled: true
         robot_clear_radius: 0.45
-        min_free_neighbors: 7
+        min_free_neighbors: 6
       stvl_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled: true
@@ -429,7 +431,7 @@ planner_server:
       plugin: "nav2_smac_planner/SmacPlannerHybrid"
       downsample_costmap: false
       downsampling_factor: 1
-      tolerance: 0.6
+      tolerance: 0.8
       allow_unknown: true
       max_iterations: 1000000
       max_on_approach_iterations: 3000
@@ -438,17 +440,18 @@ planner_server:
       angle_quantization_bins: 72
       analytic_expansion_ratio: 3.5
       analytic_expansion_max_length: 3.0
-      analytic_expansion_max_cost: 245.0
+      analytic_expansion_max_cost: 252.0
       analytic_expansion_max_cost_override: false
       minimum_turning_radius: 0.48
       reverse_penalty: 2.0
       change_penalty: 0.15
       non_straight_penalty: 1.25
-      cost_penalty: 2.8
+      cost_penalty: 2.5
       retrospective_penalty: 0.015
-      lookup_table_size: 20.0
+      # r_min=0.48m 时 ±4m (8.0m) 查表范围已 > 8*r_min, 启发式精度无损且双规划器启动耗时由 ~16s 骤降至 ~2.5s
+      lookup_table_size: 8.0
       cache_obstacle_heuristic: false
-      use_quadratic_cost_penalty: true
+      use_quadratic_cost_penalty: false
       downsample_obstacle_heuristic: false
       smooth_path: true
       smoother:
@@ -462,7 +465,7 @@ planner_server:
       plugin: "nav2_smac_planner/SmacPlannerHybrid"
       downsample_costmap: false
       downsampling_factor: 1
-      tolerance: 0.6
+      tolerance: 0.8
       allow_unknown: false
       max_iterations: 1000000
       max_on_approach_iterations: 3000
@@ -471,17 +474,17 @@ planner_server:
       angle_quantization_bins: 72
       analytic_expansion_ratio: 3.5
       analytic_expansion_max_length: 3.0
-      analytic_expansion_max_cost: 245.0
+      analytic_expansion_max_cost: 252.0
       analytic_expansion_max_cost_override: false
       minimum_turning_radius: 0.48
       reverse_penalty: 2.0
       change_penalty: 0.15
       non_straight_penalty: 1.25
-      cost_penalty: 2.8
+      cost_penalty: 2.5
       retrospective_penalty: 0.015
-      lookup_table_size: 20.0
+      lookup_table_size: 8.0
       cache_obstacle_heuristic: false
-      use_quadratic_cost_penalty: true
+      use_quadratic_cost_penalty: false
       downsample_obstacle_heuristic: false
       smooth_path: true
       smoother:
