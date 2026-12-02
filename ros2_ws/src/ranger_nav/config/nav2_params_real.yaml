@@ -154,11 +154,11 @@ controller_server:
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
       # 20Hz 热启动优化器即"前瞻锚点拼接"层: PathHandler 以最近点为锚保留前向 prune_distance=2.5m
       # 参考窗口, 重规划换路时由热启动轨迹平滑过渡, 全程无速度中断
-      # 46步 x 0.05s = 2.30s 前瞻窗口: 即使低速 0.45~0.50 m/s 也能前探 1.0~1.15m (+车头与膨胀场约 2m 感知距离),
-      # 提前发现迎面行人平顺侧偏让行; batch_size=850 配合 trajectory_point_step=2 稳控 20Hz 不超时
-      time_steps: 46
+      # 36步 x 0.05s = 1.80s 前瞻窗口 + batch_size=950:
+      # 避开过长视界 (46步) 导致的 2m 走廊大拐弯采样撞对侧墙与 72cm 通道样本枯竭, 同时保证 20Hz 零超时
+      time_steps: 36
       model_dt: 0.05
-      batch_size: 850
+      batch_size: 950
       iteration_count: 1
       retry_attempt_limit: 3
       prune_distance: 2.5
@@ -191,11 +191,11 @@ controller_server:
       CostCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 3.5
-        # Humble 1.1.20 CostCritic 不支持 near_collision_cost (内部固定按 INSCRIBED=253 触发 critical_cost):
-        # 将 critical_cost 设为 55.0 (远低于默认 300 保证 72/80cm 窄门敢进入, 同时比 15.0 强 3.7x 保障迎面动态行人及时让行),
+        cost_weight: 4.5
+        # Humble 1.1.20 CostCritic 按 INSCRIBED=253 触发 critical_cost:
+        # cost_weight=4.5 + critical_cost=65.0 显著提升对迎面行人的早期横向推力, 同时仍远低于默认 300 保障 72/80cm 窄门敢进;
         # 真正碰撞 (LETHAL=254) 仍由 collision_cost=1e6 100% 硬拦截
-        critical_cost: 55.0
+        critical_cost: 65.0
         consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 0.5
@@ -211,20 +211,20 @@ controller_server:
         threshold_to_consider: 0.5
       PathAlignCritic:
         enabled: true
-        cost_weight: 7.5
-        # 调低占用解除阈值至 0.04: 一旦迎面行人/障碍占据前方路径即刻释放中线牵引, 让 MPPI 顺畅侧偏绕行
-        max_path_occupancy_ratio: 0.04
+        cost_weight: 5.5
+        # 0.02 (2.5m 路径内仅需 1 格被占即立刻解除中线牵引), 无障碍窄道时保持居中, 迎面行人一碰路径立刻放手大角度绕行
+        max_path_occupancy_ratio: 0.02
         trajectory_point_step: 2
         threshold_to_consider: 0.5
         offset_from_furthest: 6
       PathFollowCritic:
         enabled: true
-        cost_weight: 7.2
-        offset_from_furthest: 6
+        cost_weight: 5.8
+        offset_from_furthest: 8
         threshold_to_consider: 0.5
       PathAngleCritic:
         enabled: true
-        cost_weight: 2.5
+        cost_weight: 2.0
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
@@ -253,9 +253,9 @@ local_costmap:
       resolution: 0.025
       # 1:1 对齐 AgileX Ranger Mini V3 真实物理外轮廓 (长 0.82m x 宽 0.60m), 守住侧面防蹭硬底线
       footprint: "[[0.41, 0.30], [0.41, -0.30], [-0.41, -0.30], [-0.41, 0.30]]"
-      # 实车关闭 dynamic_layer (/scan_predicted): 实测真实办公室内桌腿/门框受 Mid-360 非重复扫描抖动影响会触发假性移动预测墙导致 MPPI 卡死;
-      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL + 事件触发重规划 (TruncatePathLocal + IsPathInscribedValid@5Hz) + SpeedGovernor TTC 处理
-      plugins: ["stvl_layer", "inflation_layer"]
+      # 启用经“净位移+轨迹直线度+观测窗”防抖加固后的 dynamic_layer (仅挂载于 local_costmap, 绝不污染全局地图未知区):
+      # 无预测发布时自动保持空闲零开销; 遇到真实迎面/横穿行人时提前投影未来扫掠走廊, 从根源解决静态地图来不及避让问题
+      plugins: ["stvl_layer", "dynamic_layer", "inflation_layer"]
       # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
       # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
       # 利用 3D LiDAR 视锥加速衰减与时间衰减实现无残影 3D 体素避障
@@ -306,6 +306,7 @@ local_costmap:
       dynamic_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
+        combination_method: 1       # 1=Max: 仅叠加预测走廊, 绝不擦除 stvl_layer 实时障碍
         footprint_clearing_enabled: true
         observation_sources: predicted
         predicted:
@@ -319,12 +320,13 @@ local_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 8.0
           obstacle_min_range: 0.0
+          expected_update_rate: 0.0
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # inflation_radius 必须 > 外接圆半径 (0.508m), 配合平滑衰减系数 4.5 在窄道中心形成清晰 V 型居中势场
-        cost_scaling_factor: 4.5
-        inflation_radius: 0.65
+        # 扩展局部势场至 0.75m (factor=4.0): 既在 72cm 窄道中心保持对称 V 型谷, 又让迎面行人提前 10cm 产生清晰侧向排斥梯度
+        cost_scaling_factor: 4.0
+        inflation_radius: 0.75
       always_send_full_costmap: true
 
 global_costmap:
@@ -341,9 +343,11 @@ global_costmap:
       height: 36
       resolution: 0.05
       track_unknown_space: true
-      # 搭配 KnownFreeCleanupLayer 小阴影岛清理后, 全局轮廓收紧至 ±0.40m x ±0.28m (内切圆 ceil(0.28/0.05)=6格=0.30m
-      # 与真实车宽 0.60m 完全同口径, 杜绝把 52~58cm 过不去的窄门误判可通导致门口顶死, 同时留 2cm 缓冲允许斜向起手脱困)
-      footprint: "[[0.40, 0.28], [0.40, -0.28], [-0.40, -0.28], [-0.40, 0.28]]"
+      # 5cm 全局栅格量化下的数学最优平衡点 ±0.40m x ±0.25m (内切圆精确 5 格=0.25m):
+      # - 任意网格相位下的 <=54cm 死窄门 (<=11格) 均 100% 封死拒走, 不误闯顶死;
+      # - 72cm 极限走廊留出 3~4 格宽通畅中线, 彻底消除 1 格细丝导致的 3 次 Reeds-Shepp 倒车拖慢;
+      # - 实时 2.5cm 局部代价地图 (local_costmap) 仍 100% 锁死真实 0.82m x 0.60m 轮廓保障零擦碰
+      footprint: "[[0.40, 0.25], [0.40, -0.25], [-0.40, -0.25], [-0.40, 0.25]]"
       plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"

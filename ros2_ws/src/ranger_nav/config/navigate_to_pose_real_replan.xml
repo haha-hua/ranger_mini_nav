@@ -5,8 +5,11 @@
   anchor splicing + Goal-aware known/unknown routing:
 
   - Goal in KNOWN space (IsGoalInKnownSpace == SUCCESS):
-      Strictly plans and validates with GridBasedKnown (allow_unknown=false) so routes
-      never cut through unmapped unknown space.
+      Prefers GridBasedKnown (allow_unknown=false) so routes stay strictly in known space
+      whenever a mapped corridor exists; ONLY if GridBasedKnown finds no path (e.g. an
+      unscanned side shadow along a corridor during live SLAM that touches an unmapped
+      frontier), automatically falls back to GridBased (allow_unknown=true), which still
+      enforces all lethal walls and SE(2) rectangular footprint constraints.
   - Goal in UNKNOWN space (IsGoalInKnownSpace == FAILURE):
       Plans and validates with GridBased (allow_unknown=true) so the robot can explore
       through unknown space toward the goal.
@@ -38,10 +41,11 @@
                                        max_robot_pose_search_dist="5.0"/>
                     <IsPathInscribedValid path="{check_path}"
                                           costmap_topic="/global_costmap/costmap_raw"
-                                          max_cost="252" allow_unknown="false"
+                                          max_cost="252" allow_unknown="true"
                                           min_invalid_poses="2" transform_tolerance="0.8"/>
                   </ReactiveSequence>
                   <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBasedKnown"/>
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
                 </Fallback>
               </Sequence>
               <Sequence name="UnknownGoalBranch">

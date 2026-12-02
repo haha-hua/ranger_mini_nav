@@ -151,7 +151,7 @@ public:
               continue;
             }
             const unsigned char c = grid[nrow + (i + di)];
-            if (c == nav2_costmap_2d::FREE_SPACE) {
+            if (c <= nav2_costmap_2d::MAX_NON_OBSTACLE) {
               ++free_cnt;
             } else if (c == nav2_costmap_2d::LETHAL_OBSTACLE) {
               has_lethal = true;
@@ -270,7 +270,7 @@ public:
                 continue;
               }
               ++non_unknown_boundary;
-              if (nc == nav2_costmap_2d::FREE_SPACE) {
+              if (nc <= nav2_costmap_2d::MAX_NON_OBSTACLE) {
                 ++free_boundary;
               }
             }

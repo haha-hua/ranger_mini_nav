@@ -51,12 +51,15 @@ class DynamicObstaclePredictor(Node):
         p('cluster_gap', 0.15)          # 相邻点距离大于此值即断开聚类 (m)
         p('max_cluster_extent', 0.9)    # 大于此尺寸视为墙/大物体, 不预测 (m)
         p('min_cluster_points', 4)
-        p('assoc_gate', 0.45)           # 帧间关联门限 (m)
-        p('min_speed', 0.25)            # 速度低于此值视为静止 (m/s)
-        p('min_track_age', 5)           # 至少连续跟踪帧数
-        p('velocity_window', 0.6)       # 速度估计滑动窗口 (s)
+        p('assoc_gate', 0.35)           # 帧间关联门限 (m), 收紧以防相邻桌腿间跳连
+        p('min_speed', 0.28)            # 速度低于此值视为静止 (m/s)
+        p('min_track_age', 6)           # 至少连续跟踪帧数 (~0.6s @10Hz)
+        p('velocity_window', 0.7)       # 速度估计滑动窗口 (s)
+        p('min_vel_dt', 0.40)           # 速度估计最小观测跨度 (s), 抑制单帧抖动产生假高速
+        p('min_net_displacement', 0.20) # 窗口内最小净位移 (m), 彻底滤除静止桌腿/门框原地微抖
+        p('min_straightness', 0.78)     # 净位移/累计路程比值下限, 过滤来回振荡噪点, 仅放行一致定向移动目标
         p('min_horizon', 0.8)           # 预测时域下限 (s)
-        p('max_horizon', 3.5)           # 预测时域上限 (s)
+        p('max_horizon', 3.0)           # 预测时域上限 (s)
         p('rear_ignore_x', -0.30)       # base_link x 小于此值 (车尾后方) 的目标不预测
         p('verbose', False)
         g = lambda n: self.get_parameter(n).value
@@ -70,6 +73,9 @@ class DynamicObstaclePredictor(Node):
         self.min_speed = float(g('min_speed'))
         self.min_age = int(g('min_track_age'))
         self.win = float(g('velocity_window'))
+        self.min_vel_dt = float(g('min_vel_dt'))
+        self.min_net_disp = float(g('min_net_displacement'))
+        self.min_straightness = float(g('min_straightness'))
         self.h_min = float(g('min_horizon'))
         self.h_max = float(g('max_horizon'))
         self.rear_x = float(g('rear_ignore_x'))
@@ -202,8 +208,10 @@ class DynamicObstaclePredictor(Node):
             while len(tr.hist) > 2 and t - tr.hist[0][0] > self.win:
                 tr.hist.pop(0)
             t0, x0, y0 = tr.hist[0]
-            if t - t0 > 0.15:
+            if t - t0 >= self.min_vel_dt:
                 tr.vx, tr.vy = (dx - x0) / (t - t0), (dy - y0) / (t - t0)
+            else:
+                tr.vx, tr.vy = 0.0, 0.0
             tr.age += 1
             tr.miss = 0
         for i, (dx, dy, dr) in enumerate(dets):
@@ -218,6 +226,17 @@ class DynamicObstaclePredictor(Node):
         for tr in self.tracks:
             spd = math.hypot(tr.vx, tr.vy)
             if tr.age < self.min_age or tr.miss > 0 or spd < self.min_speed or spd > 2.5:
+                continue
+            if len(tr.hist) < 3 or (tr.hist[-1][0] - tr.hist[0][0]) < self.min_vel_dt:
+                continue
+            net_disp = math.hypot(tr.hist[-1][1] - tr.hist[0][1], tr.hist[-1][2] - tr.hist[0][2])
+            if net_disp < self.min_net_disp:
+                continue
+            path_len = sum(
+                math.hypot(tr.hist[k][1] - tr.hist[k - 1][1], tr.hist[k][2] - tr.hist[k - 1][2])
+                for k in range(1, len(tr.hist))
+            )
+            if path_len <= 1e-6 or (net_disp / path_len) < self.min_straightness:
                 continue
             rx, ry = tr.x - bx, tr.y - by
             lx, ly = c * rx + s * ry, -s * rx + c * ry
@@ -239,8 +258,8 @@ class DynamicObstaclePredictor(Node):
                 px, py = c * rx2 + s * ry2, -s * rx2 + c * ry2
                 d2 = math.hypot(px, py)
                 rad = tr.r
-                if (abs(px) < 0.41 + rad and abs(py) < 0.27 + rad) or d2 <= rad + 0.05 or d2 > self.max_range:
-                    continue  # 落在车体矩形内交给实时 /scan 局部控制, 超远忽略
+                if (abs(px) < 0.41 + rad and abs(py) < 0.30 + rad) or d2 <= rad + 0.05 or d2 > self.max_range:
+                    continue  # 落在真实车体矩形内交给实时 /scan 局部控制, 超远忽略
                 center = math.atan2(py, px)
                 half = math.asin(min(1.0, rad / d2))
                 i0 = int(math.floor((center - half - ang0) / inc))

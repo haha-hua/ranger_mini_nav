@@ -186,8 +186,8 @@ def generate_launch_description():
             'min_height_above_ground', default_value='0.20',
             description='Minimum height above ground (m) for 3D RViz cloud'),
         DeclareLaunchArgument(
-            'enable_dynamic_predictor', default_value='false',
-            description='Enable 2D LaserScan dynamic obstacle predictor (disabled by default on real cluttered rooms; STVL handles dynamic obstacles natively)'),
+            'enable_dynamic_predictor', default_value='true',
+            description='Enable hardened 2D dynamic obstacle predictor (net-displacement + straightness gated to reject static Mid-360 clutter)'),
         DeclareLaunchArgument(
             'record_bag', default_value='false',
             description='Record key sensor, perception, TF, and Nav2 topics to a rosbag2 archive'),
@@ -400,10 +400,10 @@ def generate_launch_description():
             'use_sim_time': False,
             'cost_threshold': 200,
             'max_search_radius': 3.0,
-            'robot_radius': 0.28,
+            'robot_radius': 0.25,
             'check_footprint_orientation': True,
             'footprint_half_length': 0.40,
-            'footprint_half_width': 0.28,
+            'footprint_half_width': 0.25,
         }],
     )
 
