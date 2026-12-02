@@ -27,6 +27,17 @@ def quaternion_from_yaw(yaw):
     }
 
 
+def yaw_from_quaternion(q):
+    return math.atan2(
+        2.0 * (q.w * q.z + q.x * q.y),
+        1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+    )
+
+
+def angle_diff(a, b):
+    return math.atan2(math.sin(a - b), math.cos(a - b))
+
+
 class GoalSafeProjector(Node):
 
     def __init__(self):
@@ -35,12 +46,20 @@ class GoalSafeProjector(Node):
         self.declare_parameter('cost_threshold', 85)         # 代价大于此值视为危险/障碍物
         self.declare_parameter('max_search_radius', 3.0)     # 最大向外吸附搜索半径 (米)
         self.declare_parameter('robot_radius', 0.35)         # 机器人安全包络半径 (米)
+        self.declare_parameter('check_footprint_orientation', False)  # 配合 SmacPlannerHybrid 校验矩形目标朝向
+        self.declare_parameter('footprint_half_length', 0.41)
+        self.declare_parameter('footprint_half_width', 0.30)
         self.declare_parameter('goal_in_topic', '/goal_pose')
         self.declare_parameter('safe_goal_topic', '/goal_pose_safe')
 
         self.cost_thresh = self.get_parameter('cost_threshold').value
         self.max_radius = self.get_parameter('max_search_radius').value
         self.robot_radius = self.get_parameter('robot_radius').value
+        self.check_footprint_orientation = bool(
+            self.get_parameter('check_footprint_orientation').value)
+        self.half_length = float(self.get_parameter('footprint_half_length').value)
+        self.half_width = float(self.get_parameter('footprint_half_width').value)
+        self._fp_sample_cache = None
 
         self.costmap = None
         self.map_info = None
@@ -187,8 +206,96 @@ class GoalSafeProjector(Node):
                         return False
         return True
 
-    def find_safe_goal(self, orig_x, orig_y):
-        """在原目标周围寻找最近的可达安全点."""
+    def _get_footprint_samples(self, res):
+        """生成矩形车身 (边+内部稀疏点) 的局部采样坐标缓存, 防止遗漏单格桌腿/柱子."""
+        step = max(0.02, res * 0.75)
+        key = (round(step, 4), round(self.half_length, 4), round(self.half_width, 4))
+        if self._fp_sample_cache is not None and self._fp_sample_cache[0] == key:
+            return self._fp_sample_cache[1]
+
+        nx = max(2, int(math.ceil(2.0 * self.half_length / step)))
+        ny = max(2, int(math.ceil(2.0 * self.half_width / step)))
+        xs = [-self.half_length + (2.0 * self.half_length * i / nx) for i in range(nx + 1)]
+        ys = [-self.half_width + (2.0 * self.half_width * j / ny) for j in range(ny + 1)]
+        pts = [(lx, ly) for lx in xs for ly in ys]
+        self._fp_sample_cache = (key, pts)
+        return pts
+
+    def evaluate_footprint_pose(self, cx, cy, yaw):
+        """检查矩形车身放置在 (cx, cy, yaw) 时是否与真实致命障碍碰撞, 返回 (is_free, avg_cost)."""
+        res = self.map_info.resolution
+        pts = self._get_footprint_samples(res)
+        cyaw = math.cos(yaw)
+        syaw = math.sin(yaw)
+        lethal_thresh = 100 if self.is_inflated_costmap else 65
+
+        cost_sum = 0.0
+        for lx, ly in pts:
+            wx = cx + lx * cyaw - ly * syaw
+            wy = cy + lx * syaw + ly * cyaw
+            mx, my = self.world_to_map(wx, wy)
+            if mx is None:
+                return False, 255.0
+            c = self.get_cost(mx, my)
+            if c >= lethal_thresh:
+                return False, float(c)
+            if c > 0:
+                cost_sum += float(c)
+        return True, cost_sum / max(1, len(pts))
+
+    def find_best_footprint_yaw(self, cx, cy, preferred_yaw):
+        """校验目标朝向是否会令矩形车身扫墙; 若会碰撞, 在 72 个离散角 (5°步进) 中自动对齐最优安全朝向."""
+        if not self.check_footprint_orientation:
+            return preferred_yaw, False
+
+        ok, _ = self.evaluate_footprint_pose(cx, cy, preferred_yaw)
+        if ok:
+            return preferred_yaw, False
+
+        num_bins = 72
+        yaws = [-math.pi + (2.0 * math.pi * i / num_bins) for i in range(num_bins)]
+        feasible = [False] * num_bins
+        avg_costs = [255.0] * num_bins
+        for i, cand_yaw in enumerate(yaws):
+            cand_ok, avg_cost = self.evaluate_footprint_pose(cx, cy, cand_yaw)
+            feasible[i] = cand_ok
+            avg_costs[i] = avg_cost
+
+        best_yaw = None
+        best_score = float('inf')
+        max_margin_steps = 6  # ±30° 角度安全裕量封顶, 窄道内自动居中到最宽可行区间中线
+        for i in range(num_bins):
+            if not feasible[i]:
+                continue
+            left_clear = 0
+            while left_clear < max_margin_steps and feasible[(i - left_clear - 1) % num_bins]:
+                left_clear += 1
+            right_clear = 0
+            while right_clear < max_margin_steps and feasible[(i + right_clear + 1) % num_bins]:
+                right_clear += 1
+            ang_margin = min(left_clear, right_clear)
+            score = -20.0 * ang_margin + avg_costs[i] + 5.0 * abs(angle_diff(yaws[i], preferred_yaw))
+            if score < best_score:
+                best_score = score
+                best_yaw = yaws[i]
+        return best_yaw, (best_yaw is not None)
+
+    def _is_candidate_safe(self, test_x, test_y, preferred_yaw):
+        mx, my = self.world_to_map(test_x, test_y)
+        if mx is None or my is None:
+            return False, None
+        c = self.get_cost(mx, my)
+        if not (0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius)):
+            return False, None
+        if self.check_footprint_orientation:
+            best_yaw, _ = self.find_best_footprint_yaw(test_x, test_y, preferred_yaw)
+            if best_yaw is None:
+                return False, None
+            return True, best_yaw
+        return True, preferred_yaw
+
+    def find_safe_goal(self, orig_x, orig_y, orig_yaw=0.0):
+        """在原目标周围寻找最近的可达安全点 (含矩形姿态校验)."""
         robot_pos = self.get_robot_pose()
         res = self.map_info.resolution
 
@@ -200,11 +307,9 @@ class GoalSafeProjector(Node):
                 ang = 2.0 * math.pi * i / num_samples
                 test_x = orig_x + r_near * math.cos(ang)
                 test_y = orig_y + r_near * math.sin(ang)
-                mx, my = self.world_to_map(test_x, test_y)
-                if mx is not None and my is not None:
-                    c = self.get_cost(mx, my)
-                    if 0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius):
-                        return test_x, test_y
+                ok, safe_yaw = self._is_candidate_safe(test_x, test_y, orig_yaw)
+                if ok:
+                    return test_x, test_y, safe_yaw
             r_near += res
 
         # 1. 中远距策略：沿原目标指向小车位置的射线回退搜索
@@ -221,11 +326,10 @@ class GoalSafeProjector(Node):
                 while cur_dist <= min(self.max_radius, dist_to_robot):
                     test_x = orig_x + norm_x * cur_dist
                     test_y = orig_y + norm_y * cur_dist
-                    mx, my = self.world_to_map(test_x, test_y)
-                    if mx is not None and my is not None:
-                        c = self.get_cost(mx, my)
-                        if 0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius):
-                            return test_x, test_y
+                    pref_yaw = math.atan2(orig_y - test_y, orig_x - test_x)
+                    ok, safe_yaw = self._is_candidate_safe(test_x, test_y, pref_yaw)
+                    if ok:
+                        return test_x, test_y, safe_yaw
                     cur_dist += step
 
         # 2. 备用策略：同心圆向外波前搜索最近合法点
@@ -237,19 +341,19 @@ class GoalSafeProjector(Node):
                 ang = 2.0 * math.pi * i / num_samples
                 test_x = orig_x + r * math.cos(ang)
                 test_y = orig_y + r * math.sin(ang)
-                mx, my = self.world_to_map(test_x, test_y)
-                if mx is not None and my is not None:
-                    c = self.get_cost(mx, my)
-                    if 0 <= c < self.cost_thresh and self.is_circle_free(test_x, test_y, self.robot_radius):
-                        return test_x, test_y
+                pref_yaw = math.atan2(orig_y - test_y, orig_x - test_x)
+                ok, safe_yaw = self._is_candidate_safe(test_x, test_y, pref_yaw)
+                if ok:
+                    return test_x, test_y, safe_yaw
             r += step_r
 
-        return None, None
+        return None, None, None
 
     def goal_cb(self, msg: PoseStamped):
         x = msg.pose.position.x
         y = msg.pose.position.y
-        self.get_logger().info(f'收到打点目标: ({x:.2f}, {y:.2f})')
+        orig_yaw = yaw_from_quaternion(msg.pose.orientation)
+        self.get_logger().info(f'收到打点目标: ({x:.2f}, {y:.2f}, yaw={math.degrees(orig_yaw):.1f}°)')
 
         if self.map_info is None:
             self.get_logger().warn('尚未接收到代价地图，原样放行目标点。')
@@ -264,24 +368,43 @@ class GoalSafeProjector(Node):
             is_dangerous = (cost >= self.cost_thresh) or (not self.is_circle_free(x, y, self.robot_radius))
 
         if not is_dangerous:
-            self.get_logger().info(f'目标点 ({x:.2f}, {y:.2f}) 处于安全通畅区域 (cost: {cost})，正常放行。')
-            return
+            if self.check_footprint_orientation:
+                aligned_yaw, yaw_adjusted = self.find_best_footprint_yaw(x, y, orig_yaw)
+                if aligned_yaw is None:
+                    # 中心虽然未撞，但窄道内任意朝向矩形都放不下，退回位置投影
+                    is_dangerous = True
+                elif yaw_adjusted:
+                    self.get_logger().warn(
+                        f'【目标朝向自动对齐】({x:.2f}, {y:.2f}) 原朝向 {math.degrees(orig_yaw):.1f}° 会令矩形车身擦墙，'
+                        f'已自动对齐至走廊方向 {math.degrees(aligned_yaw):.1f}°！')
+                    self._dispatch_safe_goal(msg, x, y, x, y, aligned_yaw)
+                    return
+                else:
+                    self.get_logger().info(f'目标点 ({x:.2f}, {y:.2f}) 位置与朝向均安全 (cost: {cost})，正常放行。')
+                    return
+            else:
+                self.get_logger().info(f'目标点 ({x:.2f}, {y:.2f}) 处于安全通畅区域 (cost: {cost})，正常放行。')
+                return
 
         self.get_logger().warn(
             f'【目标安全守护】检测到目标点 ({x:.2f}, {y:.2f}) 位于障碍物内或碰撞危险区 (cost: {cost})！正在计算安全投影点...')
 
-        safe_x, safe_y = self.find_safe_goal(x, y)
+        safe_x, safe_y, safe_yaw = self.find_safe_goal(x, y, orig_yaw)
 
         if safe_x is None:
             self.get_logger().error(f'未能在此目标周围 {self.max_radius}m 内找到安全通行点！')
             return
 
-        # 计算朝向原目标的航向角 (到达后正面朝向障碍物)
-        yaw = math.atan2(y - safe_y, x - safe_x)
-        q = quaternion_from_yaw(yaw)
+        if safe_yaw is None:
+            safe_yaw = math.atan2(y - safe_y, x - safe_x)
+
+        self._dispatch_safe_goal(msg, x, y, safe_x, safe_y, safe_yaw)
+
+    def _dispatch_safe_goal(self, orig_msg: PoseStamped, orig_x, orig_y, safe_x, safe_y, safe_yaw):
+        q = quaternion_from_yaw(safe_yaw)
 
         safe_msg = PoseStamped()
-        safe_msg.header = msg.header
+        safe_msg.header = orig_msg.header
         safe_msg.pose.position.x = safe_x
         safe_msg.pose.position.y = safe_y
         safe_msg.pose.position.z = 0.0
@@ -290,15 +413,16 @@ class GoalSafeProjector(Node):
         safe_msg.pose.orientation.z = q['z']
         safe_msg.pose.orientation.w = q['w']
 
-        dist = math.hypot(safe_x - x, safe_y - y)
+        dist = math.hypot(safe_x - orig_x, safe_y - orig_y)
         self.get_logger().info(
-            f'【目标已成功修正】原始点 ({x:.2f}, {y:.2f}) -> 安全吸附点 ({safe_x:.2f}, {safe_y:.2f})，平移距离: {dist:.2f}m')
+            f'【目标已成功修正】原始点 ({orig_x:.2f}, {orig_y:.2f}) -> 安全点 ({safe_x:.2f}, {safe_y:.2f}, '
+            f'yaw={math.degrees(safe_yaw):.1f}°)，平移距离: {dist:.2f}m')
 
         # 1. 发布修正后目标话题
         self.safe_goal_pub.publish(safe_msg)
 
         # 2. 发布 RViz 标记可视化修正过程
-        self.publish_markers(x, y, safe_x, safe_y, safe_msg.header)
+        self.publish_markers(orig_x, orig_y, safe_x, safe_y, safe_msg.header)
 
         # 3. 发送 Action 抢占导航，使机器人前往安全目标
         if self.nav_action_client.wait_for_server(timeout_sec=2.0):

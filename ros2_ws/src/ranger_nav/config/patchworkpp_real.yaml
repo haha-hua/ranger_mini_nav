@@ -42,15 +42,15 @@ mid360_patchwork_filter:
 
     # 2) 自车 CropBox 过滤 (在 Patchwork++ 输出的非地面点云上执行，livox_frame 坐标系)
     #    车长 0.82m × 车宽 0.60m，雷达位于 base_link (+0.21, 0, +0.20)
-    #    横向 ±0.34m 完整保留侧边 10cm (|y|=0.40m) 乃至 5cm (|y|=0.35m) 的近距障碍物
+    #    严格贴合真实车身包络 (x∈[-0.64,+0.22], y∈[-0.305,+0.305], z<=+0.05), 避免贴墙 4cm 内障碍物被误删导致近墙隐身
     self_crop:
       enabled: true
-      x_min: -0.73
-      x_max: 0.24
-      y_min: -0.34
-      y_max: 0.34
+      x_min: -0.64
+      x_max: 0.22
+      y_min: -0.305
+      y_max: 0.305
       z_min: -0.60
-      z_max: 0.35
+      z_max: 0.05
 
     # 工作空间包络 (livox_frame 坐标系，实测雷达离地 ~0.51m):
     # 下限兜底 z_min=-0.38 (平地离地 ~0.13m, 正常坡面由 min_obstacle_height_above_ground=0.20m 精准截断)
@@ -79,10 +79,10 @@ mid360_patchwork_filter:
       radius: 0.22
       min_neighbors: 4
 
-    # 5) 局部 STVL 专用的车尾紧贴尾流屏蔽 (前进时启用，倒车立即全恢复；不影响 72cm/80cm 两侧墙体)
+    # 5) 局部 STVL 专用的车尾紧贴尾流屏蔽 (前进时启用，倒车立即全恢复；仅屏蔽车尾 -0.42m 之后, 不擦除后轮侧旁障碍)
     local_rear_wake:
       enabled: true
       xb_min: -1.30
-      xb_max: -0.32
-      abs_yb_max: 0.32
+      xb_max: -0.42
+      abs_yb_max: 0.28
       reverse_hold_sec: 0.45

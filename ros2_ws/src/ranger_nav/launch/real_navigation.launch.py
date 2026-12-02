@@ -400,7 +400,10 @@ def generate_launch_description():
             'use_sim_time': False,
             'cost_threshold': 200,
             'max_search_radius': 3.0,
-            'robot_radius': 0.28,
+            'robot_radius': 0.30,
+            'check_footprint_orientation': True,
+            'footprint_half_length': 0.41,
+            'footprint_half_width': 0.30,
         }],
     )
 

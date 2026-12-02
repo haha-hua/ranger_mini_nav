@@ -138,8 +138,8 @@ controller_server:
 
     progress_checker:
       plugin: "nav2_controller::SimpleProgressChecker"
-      required_movement_radius: 0.18
-      movement_time_allowance: 5.0
+      required_movement_radius: 0.15
+      movement_time_allowance: 8.0
 
     general_goal_checker:
       stateful: true
@@ -148,26 +148,15 @@ controller_server:
       yaw_goal_tolerance: 3.14
 
     FollowPath:
-      plugin: "nav2_rotation_shim_controller::RotationShimController"
-      primary_controller: "nav2_mppi_controller::MPPIController"
-      # 适度提高原地旋转触发阈值至 0.85 rad (~49°) 与提前退出阈值 0.24 rad (~14°):
-      # <49° 斜入/小弯道一律由 MPPI 低速边前进边小幅度阿克曼转向, 避免窄道内误刹切 X 轮原地旋转;
-      # 同时保留 >49° 真急弯 (90° 窄 T 字口/大掉头) 的安全旋转脱困能力
-      angular_dist_threshold: 0.70
-      angular_disengage_threshold: 0.24
-      forward_sampling_distance: 0.48
-      rotate_to_heading_angular_vel: 1.05
-      max_angular_accel: 25.0
-      simulate_ahead_time: 0.66
-      rotate_to_goal_heading: false
-      closed_loop: false
-
+      # 直接由 Ackermann MPPI 跟踪 SmacPlannerHybrid (REEDS_SHEPP) 运动学可行轨迹:
+      # 移除 RotationShimController, 避免在 <1.05m 窄道中触发外接圆 Ø1.02m 的原地自转撞墙或打断 Reeds-Shepp 倒车揉库
+      plugin: "nav2_mppi_controller::MPPIController"
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
       # 20Hz 热启动优化器即"前瞻锚点拼接"层: PathHandler 以最近点为锚保留前向 prune_distance=2.5m
       # 参考窗口, 重规划换路时由热启动轨迹平滑过渡, 全程无速度中断
-      time_steps: 30
+      time_steps: 36
       model_dt: 0.05
-      batch_size: 800
+      batch_size: 1200
       iteration_count: 1
       retry_attempt_limit: 3
       prune_distance: 2.5
@@ -176,34 +165,40 @@ controller_server:
       gamma: 0.015
       motion_model: "Ackermann"
       AckermannConstraints:
-        min_turning_r: 0.45
+        min_turning_r: 0.48
       visualize: false
       regenerate_noises: false
       TrajectoryVisualizer:
         trajectory_step: 5
         time_step: 3
       vx_max: 0.96
-      vx_min: -0.15
+      vx_min: -0.30
       vy_max: 0.0
-      wz_max: 2.75
+      wz_max: 1.80
       ax_max: 1.5
       ax_min: -1.8
       ay_max: 0.0
       az_max: 3.5
-      vx_std: 0.26
+      vx_std: 0.22
       vy_std: 0.0
-      wz_std: 0.46
+      wz_std: 0.35
       critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
       ConstraintCritic:
         enabled: true
         cost_weight: 4.0
       CostCritic:
         enabled: true
-        cost_weight: 1.4
-        critical_cost: 250.0
+        cost_power: 1
+        cost_weight: 2.8
+        # 真实 0.82x0.60m 包络下, 车边进入 <0.30m 内切带(cost=253)在 <1.20m 窄道中不可避免:
+        # 仅对真正碰撞(LETHAL=254)施加 1e6 硬拦截, 大幅压低 253 近碰撞悬崖惩罚(并设 near_collision_cost=254),
+        # 彻底解决“对齐真实车宽就不敢进窄道”的死结
+        near_collision_cost: 254
+        critical_cost: 15.0
         consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 0.5
+        trajectory_point_step: 2
         inflation_layer_name: "inflation_layer"
       GoalCritic:
         enabled: true
@@ -215,27 +210,29 @@ controller_server:
         threshold_to_consider: 0.5
       PathAlignCritic:
         enabled: true
-        cost_weight: 6.5
-        max_path_occupancy_ratio: 0.06
-        trajectory_point_step: 3
+        cost_weight: 10.0
+        max_path_occupancy_ratio: 0.08
+        trajectory_point_step: 2
         threshold_to_consider: 0.5
-        offset_from_furthest: 6
+        offset_from_furthest: 8
       PathFollowCritic:
         enabled: true
-        cost_weight: 7.2
+        cost_weight: 7.5
         offset_from_furthest: 6
         threshold_to_consider: 0.5
       PathAngleCritic:
         enabled: true
-        cost_weight: 2.2
+        cost_weight: 2.5
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
-        forward_preference: true
-        mode: 0
+        # mode=2: 直接遵循 SmacPlannerHybrid 的可行路径朝向 (完美兼容 Reeds-Shepp 前进/倒车换向段)
+        forward_preference: false
+        mode: 2
       PreferForwardCritic:
         enabled: true
-        cost_weight: 6.0
+        # 温和偏向前进 (全局前进偏好已由 SmacPlannerHybrid reverse_penalty=2.0 保障), 不与 Reeds-Shepp 倒车揉库对抗
+        cost_weight: 1.2
         threshold_to_consider: 0.5
 
 local_costmap:
@@ -248,13 +245,14 @@ local_costmap:
       transform_tolerance: 0.80
       use_sim_time: false
       rolling_window: true
-      width: 5
-      height: 5
-      resolution: 0.05
-      # 重点保障正前方 (+0.405) 不碰撞, 侧面半宽收窄至 ±0.18m 以容忍轻微侧擦并畅通窄道
-      footprint: "[[0.405, 0.18], [0.405, -0.18], [-0.30, -0.18], [-0.34, -0.14], [-0.34, 0.14], [-0.30, 0.18]]"
+      # 4x4m @ 0.025m = 160x160 格: 覆盖完整 MPPI 1.8s 前瞻视野, 同时将 5cm 栅格量化误差减半, 避免窄道被噪点捏断
+      width: 4
+      height: 4
+      resolution: 0.025
+      # 1:1 对齐 AgileX Ranger Mini V3 真实物理外轮廓 (长 0.82m x 宽 0.60m), 守住侧面防蹭硬底线
+      footprint: "[[0.41, 0.30], [0.41, -0.30], [-0.41, -0.30], [-0.41, 0.30]]"
       # 实车关闭 dynamic_layer (/scan_predicted): 实测真实办公室内桌腿/门框受 Mid-360 非重复扫描抖动影响会触发假性移动预测墙导致 MPPI 卡死;
-      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL (0.30s 极速衰减) + 事件触发重规划 (TruncatePathLocal + IsPathInscribedValid@5Hz, 仅在前方路径被实际封锁时换路) + SpeedGovernor TTC 处理
+      # 静止与移动行人完全交由 10Hz 3D Patchwork++ + STVL + 事件触发重规划 (TruncatePathLocal + IsPathInscribedValid@5Hz) + SpeedGovernor TTC 处理
       plugins: ["stvl_layer", "inflation_layer"]
       # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
       # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
@@ -262,9 +260,9 @@ local_costmap:
       stvl_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled: true
-        voxel_decay: 0.30
+        voxel_decay: 0.60               # 略增驻留避免贴墙瞬时遮挡闪烁, 移动行人仍由 lidar_clear 视锥 10x 加速清除
         decay_model: 0                  # 0=linear
-        voxel_size: 0.05
+        voxel_size: 0.025               # 与 local_costmap 2.5cm 分辨率对齐, 消除 5cm 体素膨胀挤窄通道
         track_unknown_space: false
         mark_threshold: 0
         update_footprint_enabled: true
@@ -322,9 +320,9 @@ local_costmap:
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # 缩小侧面膨胀范围并加快代价衰减, 让小车敢贴边通过窄通道
-        cost_scaling_factor: 12.0
-        inflation_radius: 0.35
+        # inflation_radius 必须 > 外接圆半径 (0.508m), 配合平滑衰减系数 4.5 在窄道中心形成清晰 V 型居中势场
+        cost_scaling_factor: 4.5
+        inflation_radius: 0.65
       always_send_full_costmap: true
 
 global_costmap:
@@ -341,8 +339,8 @@ global_costmap:
       height: 36
       resolution: 0.05
       track_unknown_space: true
-      # 侧面半宽与 local_costmap 统一收窄至 ±0.18m, 避免 ~0.42m 窄道被多出的单个噪声像素捏断并减少贴边起点误判致命
-      footprint: "[[0.405, 0.18], [0.405, -0.18], [-0.395, -0.18], [-0.395, 0.18]]"
+      # 1:1 对齐真实车体尺寸 (0.82m x 0.60m), 供 SmacPlannerHybrid 按真实 SE(2) 多边形精确校验转弯扫角
+      footprint: "[[0.41, 0.30], [0.41, -0.30], [-0.41, -0.30], [-0.41, 0.30]]"
       plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
@@ -402,8 +400,9 @@ global_costmap:
           observation_persistence: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 12.0
-        inflation_radius: 0.38
+        # 宽阔平滑的全局膨胀势场 (> 外接圆 0.508m), 让 SmacPlannerHybrid 严格沿走廊中线规划且提前摆正车头
+        cost_scaling_factor: 4.0
+        inflation_radius: 0.70
       always_send_full_costmap: true
 
 map_server:
@@ -422,44 +421,76 @@ map_saver:
 planner_server:
   ros__parameters:
     # 事件触发重规划 (BT: TruncatePathLocal 4.5m + IsPathInscribedValid@5Hz + PathExpiringTimer 10s + GlobalUpdatedGoal):
-    # 规划仅在 前方路径被实际封锁(与 SmacPlanner2D 同口径 cost>=253)/目标更新/10s 过期 时发生, 不再按固定频率盲跑,
-    # 该值仅作日志参考, 不再代表连续重规划频率
+    # 规划仅在 前方路径被实际封锁(cost>=253)/目标更新/10s 过期 时发生, 因此可直接启用高精度 SmacPlannerHybrid (REEDS_SHEPP)
     expected_planner_frequency: 1.0
     use_sim_time: false
     planner_plugins: ["GridBased", "GridBasedKnown"]
     GridBased:
-      plugin: "nav2_smac_planner/SmacPlanner2D"
-      tolerance: 0.8
+      plugin: "nav2_smac_planner/SmacPlannerHybrid"
       downsample_costmap: false
       downsampling_factor: 1
+      tolerance: 0.6
       allow_unknown: true
       max_iterations: 1000000
-      max_on_approach_iterations: 1000
-      # 远距离目标 (>10m, 绕多个弯) 在 36m 滚动窗口内搜索可能超过 0.5s, 给足时间避免"找不到路径"
-      max_planning_time: 2.0
-      cost_travel_multiplier: 3.5
-      use_final_approach_orientation: false
+      max_on_approach_iterations: 3000
+      max_planning_time: 5.0
+      motion_model_for_search: "REEDS_SHEPP"
+      angle_quantization_bins: 72
+      analytic_expansion_ratio: 3.5
+      analytic_expansion_max_length: 3.0
+      analytic_expansion_max_cost: 245.0
+      analytic_expansion_max_cost_override: false
+      minimum_turning_radius: 0.48
+      reverse_penalty: 2.0
+      change_penalty: 0.15
+      non_straight_penalty: 1.25
+      cost_penalty: 2.8
+      retrospective_penalty: 0.015
+      lookup_table_size: 20.0
+      cache_obstacle_heuristic: false
+      use_quadratic_cost_penalty: true
+      downsample_obstacle_heuristic: false
+      smooth_path: true
       smoother:
-        max_iterations: 200
-        w_smooth: 0.25
-        w_data: 0.25
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
         tolerance: 1.0e-10
+        do_refinement: true
+        refinement_num: 2
     GridBasedKnown:
-      plugin: "nav2_smac_planner/SmacPlanner2D"
-      tolerance: 0.8
+      plugin: "nav2_smac_planner/SmacPlannerHybrid"
       downsample_costmap: false
       downsampling_factor: 1
+      tolerance: 0.6
       allow_unknown: false
       max_iterations: 1000000
-      max_on_approach_iterations: 1000
-      max_planning_time: 2.0
-      cost_travel_multiplier: 3.5
-      use_final_approach_orientation: false
+      max_on_approach_iterations: 3000
+      max_planning_time: 5.0
+      motion_model_for_search: "REEDS_SHEPP"
+      angle_quantization_bins: 72
+      analytic_expansion_ratio: 3.5
+      analytic_expansion_max_length: 3.0
+      analytic_expansion_max_cost: 245.0
+      analytic_expansion_max_cost_override: false
+      minimum_turning_radius: 0.48
+      reverse_penalty: 2.0
+      change_penalty: 0.15
+      non_straight_penalty: 1.25
+      cost_penalty: 2.8
+      retrospective_penalty: 0.015
+      lookup_table_size: 20.0
+      cache_obstacle_heuristic: false
+      use_quadratic_cost_penalty: true
+      downsample_obstacle_heuristic: false
+      smooth_path: true
       smoother:
-        max_iterations: 200
-        w_smooth: 0.25
-        w_data: 0.25
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
         tolerance: 1.0e-10
+        do_refinement: true
+        refinement_num: 2
 
 smoother_server:
   ros__parameters:
