@@ -71,6 +71,7 @@ ament_target_dependencies(ranger_is_path_inscribed_valid_bt_node
 
 add_library(ranger_known_free_cleanup_layer SHARED
   src/known_free_cleanup_layer.cpp
+  src/dynamic_obstacle_layer.cpp
 )
 ament_target_dependencies(ranger_known_free_cleanup_layer
   rclcpp

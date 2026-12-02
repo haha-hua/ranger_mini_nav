@@ -258,8 +258,8 @@ class DynamicObstaclePredictor(Node):
                 px, py = c * rx2 + s * ry2, -s * rx2 + c * ry2
                 d2 = math.hypot(px, py)
                 rad = tr.r
-                if (abs(px) < 0.41 + rad and abs(py) < 0.30 + rad) or d2 <= rad + 0.05 or d2 > self.max_range:
-                    continue  # 落在真实车体矩形内交给实时 /scan 局部控制, 超远忽略
+                if (px > -0.42 - rad and px < 0.72 + rad and abs(py) < 0.32 + rad) or d2 <= rad + 0.05 or d2 > self.max_range:
+                    continue  # 预留车头前阿克曼起转净空袋 (t=0 真实障碍交由实时局部代价地图处理), 超远忽略
                 center = math.atan2(py, px)
                 half = math.asin(min(1.0, rad / d2))
                 i0 = int(math.floor((center - half - ang0) / inc))

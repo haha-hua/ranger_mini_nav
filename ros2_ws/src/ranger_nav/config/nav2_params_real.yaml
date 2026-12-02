@@ -191,15 +191,14 @@ controller_server:
       CostCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 4.5
-        # Humble 1.1.20 CostCritic 按 INSCRIBED=253 触发 critical_cost:
-        # cost_weight=4.5 + critical_cost=65.0 显著提升对迎面行人的早期横向推力, 同时仍远低于默认 300 保障 72/80cm 窄门敢进;
-        # 真正碰撞 (LETHAL=254) 仍由 collision_cost=1e6 100% 硬拦截
-        critical_cost: 65.0
+        # Humble 1.1.20 CostCritic (cost_critic.cpp): weight_ = cost_weight / 254.0, 按车体中心点代价评分、按完整足迹判碰撞:
+        # 72/80cm 窄道中心距墙 >=0.36m > 内切半径0.30m (中心代价 <=205 < 253), 故恢复 critical_cost=300.0 (>252)
+        # 既彻底消除 pose_cost=253 处的反常代价凹坑 (防止轨迹贴近迎面行人), 又丝毫不影响窄门/窄廊进入意愿
+        cost_weight: 3.81
+        critical_cost: 300.0
         consider_footprint: true
         collision_cost: 1000000.0
         near_goal_distance: 0.5
-        trajectory_point_step: 2
         inflation_layer_name: "inflation_layer"
       GoalCritic:
         enabled: true
@@ -211,16 +210,16 @@ controller_server:
         threshold_to_consider: 0.5
       PathAlignCritic:
         enabled: true
-        cost_weight: 5.5
-        # 0.02 (2.5m 路径内仅需 1 格被占即立刻解除中线牵引), 无障碍窄道时保持居中, 迎面行人一碰路径立刻放手大角度绕行
-        max_path_occupancy_ratio: 0.02
+        cost_weight: 6.0
+        # 0.03: 无障碍窄道时平稳贴合中线, 前方局部路径被动态障碍侵占时快速解除中线牵引
+        max_path_occupancy_ratio: 0.03
         trajectory_point_step: 2
         threshold_to_consider: 0.5
         offset_from_furthest: 6
       PathFollowCritic:
         enabled: true
-        cost_weight: 5.8
-        offset_from_furthest: 8
+        cost_weight: 7.0
+        offset_from_furthest: 6
         threshold_to_consider: 0.5
       PathAngleCritic:
         enabled: true
@@ -253,9 +252,9 @@ local_costmap:
       resolution: 0.025
       # 1:1 对齐 AgileX Ranger Mini V3 真实物理外轮廓 (长 0.82m x 宽 0.60m), 守住侧面防蹭硬底线
       footprint: "[[0.41, 0.30], [0.41, -0.30], [-0.41, -0.30], [-0.41, 0.30]]"
-      # 启用经“净位移+轨迹直线度+观测窗”防抖加固后的 dynamic_layer (仅挂载于 local_costmap, 绝不污染全局地图未知区):
-      # 无预测发布时自动保持空闲零开销; 遇到真实迎面/横穿行人时提前投影未来扫掠走廊, 从根源解决静态地图来不及避让问题
-      plugins: ["stvl_layer", "dynamic_layer", "inflation_layer"]
+      # 原生 C++ 动态障碍运动预测层 (DynamicObstacleLayer): 直接在世界坐标系跟踪 STVL 紧凑移动目标,
+      # 无需外部话题依赖、不发射清空射线、在车头前预留阿克曼起转净空袋 (front_clear_x=0.75m)
+      plugins: ["stvl_layer", "dynamic_obstacle_layer", "inflation_layer"]
       # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
       # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
       # 利用 3D LiDAR 视锥加速衰减与时间衰减实现无残影 3D 体素避障
@@ -302,31 +301,35 @@ local_costmap:
           horizontal_fov_angle: 6.29    # 360° 全向水平视场
           decay_acceleration: 10.0      # 视锥内无回波体素加速衰减清除
           model_type: 1                 # 1 = 3D LiDAR frustum
-      # 行人运动预测层: 只含移动目标未来 1.5s 的轨迹, 每帧整体清空重画 (瞬态, 不留残影)
-      dynamic_layer:
-        plugin: "nav2_costmap_2d::ObstacleLayer"
+      # 原生 C++ 行人运动预测层: 5重运动学与刚体平移门控过滤静态噪点, 瞬态投影会车走廊且每帧自动复位无残影
+      dynamic_obstacle_layer:
+        plugin: "ranger_nav::DynamicObstacleLayer"
         enabled: true
-        combination_method: 1       # 1=Max: 仅叠加预测走廊, 绝不擦除 stvl_layer 实时障碍
-        footprint_clearing_enabled: true
-        observation_sources: predicted
-        predicted:
-          topic: /scan_predicted
-          max_obstacle_height: 2.0
-          clearing: true
-          marking: true
-          data_type: "LaserScan"
-          inf_is_valid: true
-          raytrace_max_range: 20.0  # 每帧把整片预测层擦干净, 保证不留任何残影
-          raytrace_min_range: 0.0
-          obstacle_max_range: 8.0
-          obstacle_min_range: 0.0
-          expected_update_rate: 0.0
-          observation_persistence: 0.0
+        search_radius: 1.95
+        cluster_bridge_radius: 0.14
+        min_cluster_cells: 3
+        min_cluster_extent: 0.08
+        max_cluster_extent: 0.95
+        assoc_gate: 0.38
+        velocity_window: 0.70
+        min_vel_dt: 0.38
+        min_net_displacement: 0.15
+        min_speed: 0.26
+        max_speed: 2.20
+        min_straightness: 0.78
+        min_horizon: 0.80
+        max_horizon: 2.40
+        prediction_step_dt: 0.14
+        front_clear_x: 0.75
+        rear_ignore_x: -0.30
+        footprint_half_width: 0.30
+        preserve_unknown: false
+        subtract_static_layer: false
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # 扩展局部势场至 0.75m (factor=4.0): 既在 72cm 窄道中心保持对称 V 型谷, 又让迎面行人提前 10cm 产生清晰侧向排斥梯度
-        cost_scaling_factor: 4.0
-        inflation_radius: 0.75
+        # 局部势场 0.72m (factor=4.2): 兼顾 72/80cm 窄门顺畅通行与迎面行人侧向排斥梯度
+        cost_scaling_factor: 4.2
+        inflation_radius: 0.72
       always_send_full_costmap: true
 
 global_costmap:
@@ -348,7 +351,7 @@ global_costmap:
       # - 72cm 极限走廊留出 3~4 格宽通畅中线, 彻底消除 1 格细丝导致的 3 次 Reeds-Shepp 倒车拖慢;
       # - 实时 2.5cm 局部代价地图 (local_costmap) 仍 100% 锁死真实 0.82m x 0.60m 轮廓保障零擦碰
       footprint: "[[0.40, 0.25], [0.40, -0.25], [-0.40, -0.25], [-0.40, 0.25]]"
-      plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "inflation_layer"]
+      plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "dynamic_obstacle_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
@@ -359,6 +362,11 @@ global_costmap:
         min_free_neighbors: 6
         max_island_cells: 20
         min_island_free_ratio: 0.65
+        # 无墙侧扫描阴影翼子板悬挑缓冲 (0.30m, cost=210 < 253, 距致命墙 >0.26m):
+        # 解决实时建图 m405 T1 走廊单侧阴影连通未知边疆导致的 GridBasedKnown 断路, 同时 100% 封死 54cm 窄门且不侵蚀未知区
+        shadow_margin_radius: 0.30
+        shadow_margin_lethal_clearance: 0.26
+        shadow_margin_cost: 210
       stvl_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled: true
@@ -389,24 +397,31 @@ global_costmap:
           filter: "voxel"
           voxel_min_points: 0
           clear_after_reading: true
-      dynamic_layer:
-        plugin: "nav2_costmap_2d::ObstacleLayer"
+      # 全局原生动态障碍预测层 (preserve_unknown=true 绝不擦除未知区 NO_INFORMATION, subtract_static_layer=true 自动扣除静态地图墙体):
+      # 让 IsPathInscribedValid 在 3m+ 远处提前触发 SmacPlannerHybrid 绕开会车走廊, 令全局路径与局部 MPPI 方向完全一致
+      dynamic_obstacle_layer:
+        plugin: "ranger_nav::DynamicObstacleLayer"
         enabled: true
-        combination_method: 1   # Max: 只叠加预测障碍, 绝不覆盖/擦除墙体
-        footprint_clearing_enabled: true
-        observation_sources: predicted
-        predicted:
-          topic: /scan_predicted
-          max_obstacle_height: 2.0
-          clearing: true
-          marking: true
-          data_type: "LaserScan"
-          inf_is_valid: true
-          raytrace_max_range: 20.0  # 每帧把整片预测层擦干净, 保证不留任何残影
-          raytrace_min_range: 0.0
-          obstacle_max_range: 8.0
-          obstacle_min_range: 0.0
-          observation_persistence: 0.0
+        search_radius: 5.5
+        cluster_bridge_radius: 0.15
+        min_cluster_cells: 3
+        min_cluster_extent: 0.08
+        max_cluster_extent: 0.95
+        assoc_gate: 0.40
+        velocity_window: 0.70
+        min_vel_dt: 0.38
+        min_net_displacement: 0.15
+        min_speed: 0.26
+        max_speed: 2.20
+        min_straightness: 0.78
+        min_horizon: 0.80
+        max_horizon: 2.60
+        prediction_step_dt: 0.15
+        front_clear_x: 0.65
+        rear_ignore_x: -0.30
+        footprint_half_width: 0.25
+        preserve_unknown: true
+        subtract_static_layer: true
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         # 宽阔平滑的全局膨胀势场 (> 外接圆 0.508m), 让 SmacPlannerHybrid 严格沿走廊中线规划且提前摆正车头

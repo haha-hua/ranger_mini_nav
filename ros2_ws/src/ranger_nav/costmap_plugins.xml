@@ -1,5 +1,8 @@
 <library path="ranger_known_free_cleanup_layer">
   <class name="ranger_nav::KnownFreeCleanupLayer" type="ranger_nav::KnownFreeCleanupLayer" base_class_type="nav2_costmap_2d::Layer">
-    <description>Clears isolated scan pinholes and robot-footprint NO_INFORMATION cells without eroding real unknown space.</description>
+    <description>Clears isolated scan pinholes, small unknown shadow islands, robot-footprint blind spots, and provides a safe corridor fender-overhang margin without eroding unknown frontiers.</description>
+  </class>
+  <class name="ranger_nav::DynamicObstacleLayer" type="ranger_nav::DynamicObstacleLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Tracks genuinely moving compact STVL obstacles in world coordinates and projects transient rendezvous corridors without raytracing or erasing NO_INFORMATION.</description>
   </class>
 </library>

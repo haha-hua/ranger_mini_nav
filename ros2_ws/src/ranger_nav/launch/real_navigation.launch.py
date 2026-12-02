@@ -186,8 +186,8 @@ def generate_launch_description():
             'min_height_above_ground', default_value='0.20',
             description='Minimum height above ground (m) for 3D RViz cloud'),
         DeclareLaunchArgument(
-            'enable_dynamic_predictor', default_value='true',
-            description='Enable hardened 2D dynamic obstacle predictor (net-displacement + straightness gated to reject static Mid-360 clutter)'),
+            'enable_dynamic_predictor', default_value='false',
+            description='Legacy 2D /scan predictor (superseded by native C++ ranger_nav::DynamicObstacleLayer in local/global costmaps)'),
         DeclareLaunchArgument(
             'record_bag', default_value='false',
             description='Record key sensor, perception, TF, and Nav2 topics to a rosbag2 archive'),
