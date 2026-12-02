@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -32,12 +34,18 @@ public:
       declareParameter("enabled", rclcpp::ParameterValue(true));
       declareParameter("robot_clear_radius", rclcpp::ParameterValue(0.45));
       declareParameter("min_free_neighbors", rclcpp::ParameterValue(6));
+      declareParameter("max_island_cells", rclcpp::ParameterValue(20));
+      declareParameter("min_island_free_ratio", rclcpp::ParameterValue(0.65));
       node->get_parameter(name_ + ".enabled", enabled_);
       node->get_parameter(name_ + ".robot_clear_radius", robot_clear_radius_);
       node->get_parameter(name_ + ".min_free_neighbors", min_free_neighbors_);
+      node->get_parameter(name_ + ".max_island_cells", max_island_cells_);
+      node->get_parameter(name_ + ".min_island_free_ratio", min_island_free_ratio_);
     }
     current_ = true;
     min_free_neighbors_ = std::clamp(min_free_neighbors_, 1, 8);
+    max_island_cells_ = std::max(0, max_island_cells_);
+    min_island_free_ratio_ = std::clamp(min_island_free_ratio_, 0.5, 1.0);
   }
 
   void reset() override
@@ -159,15 +167,140 @@ public:
     for (const size_t idx : fill_indices_) {
       grid[idx] = nav2_costmap_2d::FREE_SPACE;
     }
+
+    // 3) Bounded 8-connected BFS cleanup for small NO_INFORMATION shadow islands
+    //    (e.g. 2x2 or narrow scan blind-spot strips in corridors / beside table legs)
+    //    that single-cell 3x3 filtering cannot remove, while strictly preserving large
+    //    unmapped frontiers and obstacle-enclosed hollow interiors.
+    if (max_island_cells_ > 1) {
+      const size_t total_cells = static_cast<size_t>(sx) * static_cast<size_t>(sy);
+      if (visit_stamp_.size() != total_cells) {
+        visit_stamp_.assign(total_cells, 0u);
+        visit_gen_ = 0u;
+      }
+      if (visit_gen_ >= std::numeric_limits<uint32_t>::max() - 4u) {
+        std::fill(visit_stamp_.begin(), visit_stamp_.end(), 0u);
+        visit_gen_ = 0u;
+      }
+      visit_gen_ += 2u;
+      const uint32_t gen_seen = visit_gen_;
+      const uint32_t gen_large = visit_gen_ + 1u;
+
+      constexpr int dx8[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+      constexpr int dy8[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+      constexpr int dx4[4] = {-1, 1, 0, 0};
+      constexpr int dy4[4] = {0, 0, -1, 1};
+
+      for (int j = jy0; j < jy1; ++j) {
+        const size_t row = static_cast<size_t>(j) * static_cast<size_t>(sx);
+        for (int i = ix0; i < ix1; ++i) {
+          const size_t start_idx = row + static_cast<size_t>(i);
+          if (grid[start_idx] != nav2_costmap_2d::NO_INFORMATION ||
+              visit_stamp_[start_idx] >= gen_seen)
+          {
+            continue;
+          }
+
+          bfs_queue_.clear();
+          bfs_queue_.push_back(start_idx);
+          visit_stamp_[start_idx] = gen_seen;
+
+          bool oversized = false;
+          size_t head = 0;
+
+          while (head < bfs_queue_.size()) {
+            const size_t cur = bfs_queue_[head++];
+            const int cx = static_cast<int>(cur % static_cast<size_t>(sx));
+            const int cy = static_cast<int>(cur / static_cast<size_t>(sx));
+
+            if (cx <= 0 || cx >= sx - 1 || cy <= 0 || cy >= sy - 1) {
+              oversized = true;
+              break;
+            }
+
+            // Expand on the full master_grid so partial rolling update windows never
+            // slice a large unknown frontier and misclassify its edge as a small island.
+            for (int k = 0; k < 8; ++k) {
+              const int nx = cx + dx8[k];
+              const int ny = cy + dy8[k];
+              const size_t nidx =
+                static_cast<size_t>(ny) * static_cast<size_t>(sx) + static_cast<size_t>(nx);
+              if (grid[nidx] != nav2_costmap_2d::NO_INFORMATION) {
+                continue;
+              }
+              const uint32_t st = visit_stamp_[nidx];
+              if (st == gen_large) {
+                oversized = true;
+                break;
+              }
+              if (st == gen_seen) {
+                continue;
+              }
+              visit_stamp_[nidx] = gen_seen;
+              bfs_queue_.push_back(nidx);
+              if (static_cast<int>(bfs_queue_.size()) > max_island_cells_) {
+                oversized = true;
+                break;
+              }
+            }
+            if (oversized) {
+              break;
+            }
+          }
+
+          if (oversized) {
+            for (const size_t cidx : bfs_queue_) {
+              visit_stamp_[cidx] = gen_large;
+            }
+            continue;
+          }
+
+          int free_boundary = 0;
+          int non_unknown_boundary = 0;
+          for (const size_t cidx : bfs_queue_) {
+            const int cx = static_cast<int>(cidx % static_cast<size_t>(sx));
+            const int cy = static_cast<int>(cidx / static_cast<size_t>(sx));
+            for (int k = 0; k < 4; ++k) {
+              const int nx = cx + dx4[k];
+              const int ny = cy + dy4[k];
+              const size_t nidx =
+                static_cast<size_t>(ny) * static_cast<size_t>(sx) + static_cast<size_t>(nx);
+              const unsigned char nc = grid[nidx];
+              if (nc == nav2_costmap_2d::NO_INFORMATION) {
+                continue;
+              }
+              ++non_unknown_boundary;
+              if (nc == nav2_costmap_2d::FREE_SPACE) {
+                ++free_boundary;
+              }
+            }
+          }
+
+          if (non_unknown_boundary > 0 &&
+              static_cast<double>(free_boundary) >=
+                min_island_free_ratio_ * static_cast<double>(non_unknown_boundary))
+          {
+            for (const size_t cidx : bfs_queue_) {
+              grid[cidx] = nav2_costmap_2d::FREE_SPACE;
+            }
+          }
+        }
+      }
+    }
   }
 
 private:
   double robot_clear_radius_{0.45};
   int min_free_neighbors_{6};
+  int max_island_cells_{20};
+  double min_island_free_ratio_{0.65};
   double robot_x_{0.0};
   double robot_y_{0.0};
   bool has_robot_pose_{false};
   std::vector<size_t> fill_indices_;
+  std::vector<uint32_t> visit_stamp_;
+  std::vector<size_t> bfs_queue_;
+  uint32_t visit_gen_{0u};
 };
 
 }  // namespace ranger_nav

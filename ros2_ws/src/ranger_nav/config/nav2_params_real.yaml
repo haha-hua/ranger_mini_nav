@@ -154,9 +154,11 @@ controller_server:
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
       # 20Hz 热启动优化器即"前瞻锚点拼接"层: PathHandler 以最近点为锚保留前向 prune_distance=2.5m
       # 参考窗口, 重规划换路时由热启动轨迹平滑过渡, 全程无速度中断
-      time_steps: 32
+      # 46步 x 0.05s = 2.30s 前瞻窗口: 即使低速 0.45~0.50 m/s 也能前探 1.0~1.15m (+车头与膨胀场约 2m 感知距离),
+      # 提前发现迎面行人平顺侧偏让行; batch_size=850 配合 trajectory_point_step=2 稳控 20Hz 不超时
+      time_steps: 46
       model_dt: 0.05
-      batch_size: 1000
+      batch_size: 850
       iteration_count: 1
       retry_attempt_limit: 3
       prune_distance: 2.5
@@ -339,10 +341,9 @@ global_costmap:
       height: 36
       resolution: 0.05
       track_unknown_space: true
-      # 全局 0.05m 静态 SLAM 地图存在 1 格 (5cm) 墙体离散加厚噪声 (实测 m405 窄道在 5cm 网格里净空仅 0.58~0.64m):
-      # 全局侧宽留出 1 格 (5cm) 建图噪声容差设为 ±0.25m、长 ±0.39m，避免真实走廊被 5cm 噪点捏断或起点微偏误报致命；
-      # 实时 2.5cm 局部代价地图 (local_costmap) 仍严格锁死 1:1 真实 0.82m x 0.60m 轮廓守住零擦碰硬底线
-      footprint: "[[0.39, 0.25], [0.39, -0.25], [-0.39, -0.25], [-0.39, 0.25]]"
+      # 搭配 KnownFreeCleanupLayer 小阴影岛清理后, 全局轮廓收紧至 ±0.40m x ±0.28m (内切圆 ceil(0.28/0.05)=6格=0.30m
+      # 与真实车宽 0.60m 完全同口径, 杜绝把 52~58cm 过不去的窄门误判可通导致门口顶死, 同时留 2cm 缓冲允许斜向起手脱困)
+      footprint: "[[0.40, 0.28], [0.40, -0.28], [-0.40, -0.28], [-0.40, 0.28]]"
       plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
@@ -352,6 +353,8 @@ global_costmap:
         enabled: true
         robot_clear_radius: 0.45
         min_free_neighbors: 6
+        max_island_cells: 20
+        min_island_free_ratio: 0.65
       stvl_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled: true
@@ -441,7 +444,8 @@ planner_server:
       analytic_expansion_ratio: 3.5
       analytic_expansion_max_length: 3.0
       analytic_expansion_max_cost: 252.0
-      analytic_expansion_max_cost_override: false
+      # 未知区探索分支终点位于 NO_INFORMATION(255) 时允许解析连接豁免代价上限 (致命碰撞仍严格拦截)
+      analytic_expansion_max_cost_override: true
       minimum_turning_radius: 0.48
       reverse_penalty: 2.0
       change_penalty: 0.15
