@@ -266,6 +266,9 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': False,
             'lidar_x': ParameterValue(LaunchConfiguration('lidar_x'), value_type=float),
+            'front_x': 0.37,
+            'rear_x': -0.37,
+            'half_width': 0.25,
         }],
     )
 
@@ -398,12 +401,13 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'use_sim_time': False,
-            'cost_threshold': 200,
+            'cost_threshold': 85,
             'max_search_radius': 3.0,
             'robot_radius': 0.25,
             'check_footprint_orientation': True,
-            'footprint_half_length': 0.40,
+            'footprint_half_length': 0.37,
             'footprint_half_width': 0.25,
+            'allow_unknown_goals': True,
         }],
     )
 

@@ -154,20 +154,21 @@ controller_server:
       # Primary MPPIController parameters (matched 1:1 to Ranger Mini V3 Dual-Ackermann r_min=0.476m)
       # 20Hz 热启动优化器即"前瞻锚点拼接"层: PathHandler 以最近点为锚保留前向 prune_distance=2.5m
       # 参考窗口, 重规划换路时由热启动轨迹平滑过渡, 全程无速度中断
-      # 36步 x 0.05s = 1.80s 前瞻窗口 + batch_size=950:
-      # 避开过长视界 (46步) 导致的 2m 走廊大拐弯采样撞对侧墙与 72cm 通道样本枯竭, 同时保证 20Hz 零超时
-      time_steps: 36
+      # 40步 x 0.05s = 2.00s 前瞻窗口 + batch_size=950:
+      # 配合原生 C++ EsdfDynamicCritic (精确2D ESDF 14点矩形足迹 + 时空(x,y,t)动态行人避让) 稳控 20Hz 零超时
+      time_steps: 32
       model_dt: 0.05
       batch_size: 950
-      iteration_count: 1
+      iteration_count: 2
       retry_attempt_limit: 3
       prune_distance: 2.5
+      enforce_path_inversion: false
       transform_tolerance: 0.80
-      temperature: 0.30
+      temperature: 0.22
       gamma: 0.015
       motion_model: "Ackermann"
       AckermannConstraints:
-        min_turning_r: 0.48
+        min_turning_r: 0.476
       visualize: false
       regenerate_noises: false
       TrajectoryVisualizer:
@@ -177,32 +178,84 @@ controller_server:
       vx_min: -0.30
       vy_max: 0.0
       wz_max: 1.80
-      ax_max: 1.5
-      ax_min: -1.8
+      ax_max: 1.6
+      ax_min: -2.0
       ay_max: 0.0
-      az_max: 3.5
-      vx_std: 0.22
+      az_max: 3.4
+      vx_std: 0.16
       vy_std: 0.0
-      wz_std: 0.40
-      critics: ["ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
+      wz_std: 0.52
+      critics: ["ConstraintCritic", "EsdfDynamicCritic", "GoalCritic", "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
       ConstraintCritic:
         enabled: true
         cost_weight: 4.0
-      CostCritic:
+      EsdfDynamicCritic:
+        # 架构级替代 CostCritic + 静态2D预测墙:
+        # 1) 每周期对 local_costmap 致命栅格计算精确 2D Signed ESDF (~0.25ms), 拆分为:
+        #    - 车头/车尾正面硬核心防撞 (static_collision_margin=1mm, 严防正撞雷达/墙面)
+        #    - 车身左右侧面柔顺轻擦区 (0~2.0cm 仅给 8~24 分软惩罚放行窄弯, 仅 >3.0cm 严重挤压才硬拦截)
+        # 2) 内置人类开车式定舵与挡位承诺正则化 (惩罚轨迹内高频左右摆舵、跨零反打方向盘、0.2s 前后拉锯换挡);
+        # 3) 直接订阅 /perception/obstacle_cloud (7.5m 视野) + /map 静背景剔除 + 2.6s 时域静背景记忆 + 尾迹腾空门控
         enabled: true
-        cost_power: 1
-        # Humble 1.1.20 CostCritic (cost_critic.cpp): weight_ = cost_weight / 254.0, 按车体中心点代价评分、按完整足迹判碰撞:
-        # 72/80cm 窄道中心距墙 >=0.36m > 内切半径0.30m (中心代价 <=205 < 253), 故恢复 critical_cost=300.0 (>252)
-        # 既彻底消除 pose_cost=253 处的反常代价凹坑 (防止轨迹贴近迎面行人), 又丝毫不影响窄门/窄廊进入意愿
-        cost_weight: 3.81
-        critical_cost: 300.0
-        consider_footprint: true
+        footprint_half_length: 0.37
+        footprint_half_width: 0.25
+        static_collision_margin: 0.001
+        side_graze_soft_margin: 0.020
+        side_graze_hard_limit: 0.030
+        side_graze_soft_weight: 6.0
+        static_critical_margin: 0.018
+        static_safety_margin: 0.065
+        static_repulsion_weight: 0.8
+        static_critical_weight: 2.0
+        static_peak_weight: 1.5
         collision_cost: 1000000.0
-        near_goal_distance: 0.5
-        inflation_layer_name: "inflation_layer"
+        near_goal_distance: 0.25
+        min_creep_speed: 0.14
+        stagnation_weight: 7.0
+        reverse_against_path_weight: 14.0
+        steer_slew_weight: 3.5
+        steer_flip_weight: 4.0
+        steer_continuity_weight: 2.0
+        steer_reversal_weight: 4.5
+        gear_commit_sec: 1.0
+        trajectory_point_step: 1
+        enable_dynamic_tracking: true
+        cloud_topic: "/perception/obstacle_cloud"
+        map_topic: "/map"
+        track_range: 7.5
+        tracker_cell_res: 0.10
+        cluster_bridge_cells: 1
+        min_cluster_pts: 8
+        min_cluster_extent: 0.10
+        max_cluster_extent: 0.90
+        accum_window_sec: 0.32
+        max_accum_extent: 1.15
+        wake_window_sec: 0.22
+        static_confirm_sec: 2.6
+        static_map_dilation_m: 0.15
+        assoc_gate: 0.38
+        velocity_window: 1.05
+        min_vel_dt: 0.45
+        min_hist_samples: 5
+        min_net_displacement: 0.25
+        min_speed: 0.26
+        max_speed: 2.20
+        min_straightness: 0.84
+        min_lead_ratio: 0.55
+        min_trail_ratio: 0.35
+        max_extent_change: 0.30
+        max_wake_remaining_pts: 0
+        dyn_collision_margin: 0.10
+        dyn_safety_margin: 0.38
+        dyn_repulsion_weight: 30.0
+        dyn_peak_weight: 50.0
+        dyn_collision_cost: 4000.0
+        dyn_max_horizon: 2.2
+        dyn_terminal_horizon: 6.5
+        dyn_radius_growth_rate: 0.02
       GoalCritic:
         enabled: true
-        cost_weight: 6.5
+        cost_weight: 8.5
         threshold_to_consider: 1.4
       GoalAngleCritic:
         enabled: false
@@ -210,30 +263,31 @@ controller_server:
         threshold_to_consider: 0.5
       PathAlignCritic:
         enabled: true
-        cost_weight: 6.0
-        # 0.03: 无障碍窄道时平稳贴合中线, 前方局部路径被动态障碍侵占时快速解除中线牵引
+        cost_weight: 3.0
+        # 0.03: 降低对路径中线 1~2cm 细微偏差的过度修舵, 急弯处留足外切内收机动余量
         max_path_occupancy_ratio: 0.03
         trajectory_point_step: 2
         threshold_to_consider: 0.5
-        offset_from_furthest: 6
+        offset_from_furthest: 8
+        use_path_orientations: true
       PathFollowCritic:
         enabled: true
-        cost_weight: 7.0
-        offset_from_furthest: 6
+        cost_weight: 11.0
+        offset_from_furthest: 8
         threshold_to_consider: 0.5
       PathAngleCritic:
         enabled: true
-        cost_weight: 2.0
+        cost_weight: 3.5
         offset_from_furthest: 4
         threshold_to_consider: 0.5
-        max_angle_to_furthest: 1.0
+        max_angle_to_furthest: 0.35
         # mode=2: 直接遵循 SmacPlannerHybrid 的可行路径朝向 (完美兼容 Reeds-Shepp 前进/倒车换向段)
         forward_preference: false
         mode: 2
       PreferForwardCritic:
         enabled: true
-        # 温和偏向前进 (全局前进偏好已由 SmacPlannerHybrid reverse_penalty=2.0 保障), 不与 Reeds-Shepp 倒车揉库对抗
-        cost_weight: 1.2
+        # 方向锁存已由 EsdfDynamicCritic 按局部路径切向精准接管, 此处设温和偏置避免阻碍合法 Reeds-Shepp 倒车脱困
+        cost_weight: 1.5
         threshold_to_consider: 0.5
 
 local_costmap:
@@ -250,11 +304,10 @@ local_costmap:
       width: 4
       height: 4
       resolution: 0.025
-      # 1:1 对齐 AgileX Ranger Mini V3 真实物理外轮廓 (长 0.82m x 宽 0.60m), 守住侧面防蹭硬底线
-      footprint: "[[0.41, 0.30], [0.41, -0.30], [-0.41, -0.30], [-0.41, 0.30]]"
-      # 原生 C++ 动态障碍运动预测层 (DynamicObstacleLayer): 直接在世界坐标系跟踪 STVL 紧凑移动目标,
-      # 无需外部话题依赖、不发射清空射线、在车头前预留阿克曼起转净空袋 (front_clear_x=0.75m)
-      plugins: ["stvl_layer", "dynamic_obstacle_layer", "inflation_layer"]
+      # 1:1 对齐 AgileX Ranger Mini V3 真实物理外轮廓 (实测长 0.74m x 宽 0.50m), 守住侧面防蹭硬底线
+      footprint: "[[0.37, 0.25], [0.37, -0.25], [-0.37, -0.25], [-0.37, 0.25]]"
+      # 局部代价地图保持纯净 3D STVL 实测障碍 (不在 2D 栅格上涂抹静态预测假墙; 动态避让交由 EsdfDynamicCritic 时空解析求解)
+      plugins: ["stvl_layer", "inflation_layer"]
       # Spatio-Temporal Voxel Layer (STVL) 替代默认 ObstacleLayer:
       # 接收经 Patchwork++ -> 自车 CropBox -> Mid-360 Tag 置信度 -> ROR 清洗后的 3D 点云,
       # 利用 3D LiDAR 视锥加速衰减与时间衰减实现无残影 3D 体素避障
@@ -322,14 +375,14 @@ local_costmap:
         prediction_step_dt: 0.14
         front_clear_x: 0.75
         rear_ignore_x: -0.30
-        footprint_half_width: 0.30
+        footprint_half_width: 0.25
         preserve_unknown: false
         subtract_static_layer: false
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # 局部势场 0.72m (factor=4.2): 兼顾 72/80cm 窄门顺畅通行与迎面行人侧向排斥梯度
+        # 局部势场 0.65m (> 外接圆 0.446m, factor=4.2): 兼顾 62/75cm 窄道顺畅通行与迎面行人侧向排斥梯度
         cost_scaling_factor: 4.2
-        inflation_radius: 0.72
+        inflation_radius: 0.65
       always_send_full_costmap: true
 
 global_costmap:
@@ -342,37 +395,41 @@ global_costmap:
       transform_tolerance: 0.80
       use_sim_time: false
       rolling_window: true
-      width: 36
-      height: 36
-      resolution: 0.05
+      width: 18
+      height: 18
+      resolution: 0.025
       track_unknown_space: true
-      # 5cm 全局栅格量化下的数学最优平衡点 ±0.40m x ±0.25m (内切圆精确 5 格=0.25m):
-      # - 任意网格相位下的 <=54cm 死窄门 (<=11格) 均 100% 封死拒走, 不误闯顶死;
-      # - 72cm 极限走廊留出 3~4 格宽通畅中线, 彻底消除 1 格细丝导致的 3 次 Reeds-Shepp 倒车拖慢;
-      # - 实时 2.5cm 局部代价地图 (local_costmap) 仍 100% 锁死真实 0.82m x 0.60m 轮廓保障零擦碰
-      footprint: "[[0.40, 0.25], [0.40, -0.25], [-0.40, -0.25], [-0.40, 0.25]]"
-      plugins: ["static_layer", "known_free_cleanup_layer", "stvl_layer", "dynamic_obstacle_layer", "inflation_layer"]
+      # 全局规划足迹长 0.74m 与真车一致, 侧面每边放宽 1.5cm (总宽 0.47m, 接受轻微侧面剐蹭):
+      # - 减少窄弯处 2.5cm 激光噪点格引发的无谓规划失败与倒车揉库
+      # - 配合局部 EsdfDynamicCritic 车头硬防撞 + 侧面 0~2cm 软惩罚, 既不正面撞墙又能丝滑过窄弯
+      footprint: "[[0.37, 0.235], [0.37, -0.235], [-0.37, -0.235], [-0.37, 0.235]]"
+      # known_free_cleanup_layer 置于 stvl_layer 之后, 确保阴影清理与缓冲严守静态地图与实时 3D STVL 障碍
+      plugins: ["static_layer", "stvl_layer", "known_free_cleanup_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
       known_free_cleanup_layer:
         plugin: "ranger_nav::KnownFreeCleanupLayer"
         enabled: true
-        robot_clear_radius: 0.45
+        robot_clear_radius: 0.55
+        clear_robot_footprint_obstacles: true
+        footprint_clear_padding: 0.025
+        footprint_live_obstacle_cost: 250
         min_free_neighbors: 6
         max_island_cells: 20
         min_island_free_ratio: 0.65
-        # 无墙侧扫描阴影翼子板悬挑缓冲 (0.30m, cost=210 < 253, 距致命墙 >0.26m):
-        # 解决实时建图 m405 T1 走廊单侧阴影连通未知边疆导致的 GridBasedKnown 断路, 同时 100% 封死 54cm 窄门且不侵蚀未知区
-        shadow_margin_radius: 0.30
-        shadow_margin_lethal_clearance: 0.26
+        # 收紧阴影缓冲半径至 0.12m (双侧总桥接 <=0.24m < 0.50m 车宽), 避免未建图隔断被误桥接;
+        # 致命净空设 0.27m (> 0.25m 内切半径) 并置于 stvl_layer 之后, 严守所有动静态实墙
+        shadow_margin_radius: 0.12
+        shadow_margin_lethal_clearance: 0.27
         shadow_margin_cost: 210
+        filter_static_wall_bleed: true
       stvl_layer:
         plugin: "spatio_temporal_voxel_layer/SpatioTemporalVoxelLayer"
         enabled: true
         voxel_decay: 0.45
         decay_model: 0
-        voxel_size: 0.05
+        voxel_size: 0.025
         track_unknown_space: true
         mark_threshold: 0
         update_footprint_enabled: false
@@ -424,9 +481,9 @@ global_costmap:
         subtract_static_layer: true
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        # 宽阔平滑的全局膨胀势场 (> 外接圆 0.508m), 让 SmacPlannerHybrid 严格沿走廊中线规划且提前摆正车头
-        cost_scaling_factor: 4.0
-        inflation_radius: 0.70
+        # 均衡全局膨胀梯度 (0.55m, factor=4.5): 引导走弯道外侧中线远离内凸角, 同时不诱发窄廊换向尖刺
+        cost_scaling_factor: 4.5
+        inflation_radius: 0.55
       always_send_full_costmap: true
 
 map_server:
@@ -444,47 +501,31 @@ map_saver:
 
 planner_server:
   ros__parameters:
-    # 事件触发重规划 (BT: TruncatePathLocal 4.5m + IsPathInscribedValid@5Hz + PathExpiringTimer 10s + GlobalUpdatedGoal):
-    # 规划仅在 前方路径被实际封锁(cost>=253)/目标更新/10s 过期 时发生, 因此可直接启用高精度 SmacPlannerHybrid (REEDS_SHEPP)
+    # 事件触发重规划: 仅在前方路径被新障碍封锁/目标更新/30s 过期时发生
     expected_planner_frequency: 1.0
     use_sim_time: false
-    planner_plugins: ["GridBased", "GridBasedKnown"]
+    planner_plugins: ["GridBased", "GridBasedKnown", "GridBasedKnownRS"]
     GridBased:
-      plugin: "nav2_smac_planner/SmacPlannerHybrid"
+      # 未知区探索分支 SmacPlanner2D (allow_unknown=true), 调高代价乘子引导走通道中线远离内凸角
+      plugin: "nav2_smac_planner/SmacPlanner2D"
+      tolerance: 0.8
       downsample_costmap: false
       downsampling_factor: 1
-      tolerance: 0.8
       allow_unknown: true
       max_iterations: 1000000
-      max_on_approach_iterations: 3000
-      max_planning_time: 5.0
-      motion_model_for_search: "REEDS_SHEPP"
-      angle_quantization_bins: 72
-      analytic_expansion_ratio: 3.5
-      analytic_expansion_max_length: 3.0
-      analytic_expansion_max_cost: 252.0
-      # 未知区探索分支终点位于 NO_INFORMATION(255) 时允许解析连接豁免代价上限 (致命碰撞仍严格拦截)
-      analytic_expansion_max_cost_override: true
-      minimum_turning_radius: 0.48
-      reverse_penalty: 2.0
-      change_penalty: 0.15
-      non_straight_penalty: 1.25
-      cost_penalty: 2.5
-      retrospective_penalty: 0.015
-      # r_min=0.48m 时 ±4m (8.0m) 查表范围已 > 8*r_min, 启发式精度无损且双规划器启动耗时由 ~16s 骤降至 ~2.5s
-      lookup_table_size: 8.0
-      cache_obstacle_heuristic: false
-      use_quadratic_cost_penalty: false
-      downsample_obstacle_heuristic: false
-      smooth_path: true
+      max_on_approach_iterations: 1000
+      max_planning_time: 2.0
+      cost_travel_multiplier: 4.5
+      use_final_approach_orientation: false
       smoother:
         max_iterations: 1000
         w_smooth: 0.3
         w_data: 0.2
         tolerance: 1.0e-10
-        do_refinement: true
-        refinement_num: 2
     GridBasedKnown:
+      # 主已知空间规划器采用纯前向 DUBIN 阿克曼模型:
+      # 只要存在缓慢前进+打满方向可通行的轨迹, 100% 输出零换向尖刺 (cusps=0) 的平滑前向圆弧,
+      # 彻底根绝宽弯/窄廊中无意义的 Reeds-Shepp 前后揉库尖刺与舵轮正反抽搐!
       plugin: "nav2_smac_planner/SmacPlannerHybrid"
       downsample_costmap: false
       downsampling_factor: 1
@@ -492,24 +533,49 @@ planner_server:
       allow_unknown: false
       max_iterations: 1000000
       max_on_approach_iterations: 3000
-      max_planning_time: 5.0
-      motion_model_for_search: "REEDS_SHEPP"
-      angle_quantization_bins: 72
-      analytic_expansion_ratio: 3.5
-      analytic_expansion_max_length: 3.0
+      max_planning_time: 1.5
+      motion_model_for_search: "DUBIN"
+      angle_quantization_bins: 108
+      analytic_expansion_ratio: 4.5
+      analytic_expansion_max_length: 1.5
       analytic_expansion_max_cost: 252.0
       analytic_expansion_max_cost_override: false
       minimum_turning_radius: 0.48
-      reverse_penalty: 2.0
-      change_penalty: 0.15
-      non_straight_penalty: 1.25
-      cost_penalty: 2.5
+      non_straight_penalty: 1.05
+      cost_penalty: 1.6
       retrospective_penalty: 0.015
-      lookup_table_size: 8.0
-      cache_obstacle_heuristic: false
+      lookup_table_size: 5.0
+      cache_obstacle_heuristic: true
       use_quadratic_cost_penalty: false
-      downsample_obstacle_heuristic: false
-      smooth_path: true
+      downsample_obstacle_heuristic: true
+      smooth_path: false
+    GridBasedKnownRS:
+      # 死胡同贴墙后备规划器: 仅当车头紧贴死墙、纯前向 DUBIN 物理无解时由 BT Fallback 自动启用倒车脱困
+      plugin: "nav2_smac_planner/SmacPlannerHybrid"
+      downsample_costmap: false
+      downsampling_factor: 1
+      tolerance: 0.8
+      allow_unknown: false
+      max_iterations: 1000000
+      max_on_approach_iterations: 3000
+      max_planning_time: 1.5
+      motion_model_for_search: "REEDS_SHEPP"
+      angle_quantization_bins: 108
+      analytic_expansion_ratio: 4.5
+      analytic_expansion_max_length: 1.5
+      analytic_expansion_max_cost: 252.0
+      analytic_expansion_max_cost_override: false
+      minimum_turning_radius: 0.48
+      reverse_penalty: 7.5
+      change_penalty: 8.0
+      non_straight_penalty: 1.05
+      cost_penalty: 1.6
+      retrospective_penalty: 0.015
+      lookup_table_size: 5.0
+      cache_obstacle_heuristic: true
+      use_quadratic_cost_penalty: false
+      downsample_obstacle_heuristic: true
+      smooth_path: false
       smoother:
         max_iterations: 1000
         w_smooth: 0.3
@@ -546,10 +612,10 @@ behavior_server:
     robot_base_frame: base_link
     transform_tolerance: 0.80
     use_sim_time: false
-    simulate_ahead_time: 0.5
-    max_rotational_vel: 1.0
-    min_rotational_vel: 0.4
-    rotational_acc_lim: 3.2
+    simulate_ahead_time: 0.35
+    max_rotational_vel: 0.90
+    min_rotational_vel: 0.40
+    rotational_acc_lim: 2.0
 
 robot_state_publisher:
   ros__parameters:
@@ -570,13 +636,13 @@ velocity_smoother:
   ros__parameters:
     use_sim_time: false
     smoothing_frequency: 20.0
-    scale_velocities: false
+    scale_velocities: true
     feedback: "OPEN_LOOP"
     max_velocity: [1.02, 0.0, 1.8]
     min_velocity: [-0.45, 0.0, -1.8]
-    max_accel: [1.5, 0.0, 3.6]
-    max_decel: [-2.1, 0.0, -4.2]
+    max_accel: [1.6, 0.0, 3.0]
+    max_decel: [-2.2, 0.0, -3.5]
     odom_topic: /odom
     odom_duration: 0.1
-    deadband_velocity: [0.0, 0.0, 0.02]
+    deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 1.0

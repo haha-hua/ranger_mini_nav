@@ -40,21 +40,21 @@ class SpeedGovernor(Node):
         p('speed_limit_topic', '/speed_limit')
         p('base_frame', 'base_link')
         p('lidar_x', 0.21)               # 雷达相对 base_link 的前向偏移 (m)
-        p('front_x', 0.41)               # 车头到 base_link 中心 (m)
-        p('rear_x', -0.41)               # 车尾到 base_link 中心 (m)
-        p('half_width', 0.30)            # 1:1 对齐真实车体半宽 (0.60m / 2), 精准衡量侧面真实净空
+        p('front_x', 0.37)               # 车头到 base_link 中心 (实测车长 0.74m / 2)
+        p('rear_x', -0.37)               # 车尾到 base_link 中心 (m)
+        p('half_width', 0.25)            # 1:1 对齐真实车体半宽 (实测车宽 0.50m / 2), 精准衡量侧面真实净空
         p('lateral_margin', 0.04)        # 前向扫掠走廊额外横向余量 (m)
-        p('v_narrow', 0.18)              # 极窄双侧通道精细慢速档 (m/s), 留足转向纠偏时间防止蹭边
-        p('v_dodge', 0.42)               # 单侧障碍/宽廊绕行机动下限 (m/s), 保证阿克曼转向角速度充足避让迎面行人
-        p('v_min', 0.46)                 # 标准机动档 (m/s), 兼顾 1.8s 前瞻与转向敏捷度
+        p('v_narrow', 0.30)              # 极窄双侧通道平稳通行档 (m/s): 兼顾充足转向角速度与纠偏余量
+        p('v_dodge', 0.45)               # 单侧障碍/宽弯绕行机动下限 (m/s), 宽裕弯口干脆顺畅过弯
+        p('v_min', 0.50)                 # 标准机动档 (m/s)
         p('v_max', 0.96)                 # 空旷巡航档 (m/s)
-        p('brake_decel', 0.65)           # 舒适制动减速度 (m/s^2)
-        p('reaction_time', 0.85)         # 感知+规划+执行总反应时间 (s)
-        p('obstacle_reaction_time', 1.2) # 动态障碍物接近速度的预留时间 (s)
-        p('stop_buffer', 0.95)           # 减速至精细档时与障碍物保留的缓冲距离 (m)
-        p('side_clear_narrow', 0.06)     # 单侧净空 <= 6cm (通道 <= 72cm) 降入 v_narrow
-        p('side_clear_low', 0.15)        # 单侧净空 = 15cm (通道 ~90cm) -> v_min
-        p('side_clear_high', 0.35)       # 单侧净空 >= 35cm (通道 >= 1.3m) -> v_max
+        p('brake_decel', 0.75)           # 舒适制动减速度 (m/s^2)
+        p('reaction_time', 0.65)         # 感知+规划+执行总反应时间 (s)
+        p('obstacle_reaction_time', 1.1) # 动态障碍物接近速度的预留时间 (s)
+        p('stop_buffer', 0.45)           # 近距制动缓冲距离 (m): 避免原 0.95m 把室内正常弯口对侧墙全锁死最低速
+        p('side_clear_narrow', 0.04)     # 单侧净空 <= 4cm (通道 <= 58cm) 降入 v_narrow
+        p('side_clear_low', 0.12)        # 单侧净空 = 12cm (通道 ~74cm) -> v_min
+        p('side_clear_high', 0.35)       # 单侧净空 >= 35cm (通道 >= 1.2m) -> v_max
         p('lateral_accel_max', 0.8)      # 最大横向加速度 (m/s^2)
         p('lookahead', 5.0)              # 前向扫描距离 (m)
         p('rise_rate', 0.35)             # 每帧向上逼近目标速度的比例 (下降立即生效)
@@ -137,7 +137,8 @@ class SpeedGovernor(Node):
     def scan_cb(self, msg: LaserScan):
         t_now = self.now_s()
         if (t_now - self.last_reverse_t) < 0.45 or self.vx < -0.02:
-            self._publish(self.v_min, t_now, msg.header.stamp, immediate=True)
+            # 倒车期间绝不把窄道限速突然拉高回 v_min (避免 0.28 <-> 0.46 震荡)
+            self._publish(min(self.limit, self.v_narrow), t_now, msg.header.stamp, immediate=True)
             return
 
         n = len(msg.ranges)
@@ -166,8 +167,10 @@ class SpeedGovernor(Node):
         y_min_side = max(0.05, self.half_w - 0.04)
         left_mask = side_x & (y >= y_min_side)
         right_mask = side_x & (y <= -y_min_side)
-        c_left = float(np.min(y[left_mask]) - self.half_w) if np.any(left_mask) else 1.0
-        c_right = float(np.min(-y[right_mask]) - self.half_w) if np.any(right_mask) else 1.0
+        c_left = float(np.percentile(y[left_mask], 5) - self.half_w) if np.sum(left_mask) >= 3 else (
+            float(np.min(y[left_mask]) - self.half_w) if np.any(left_mask) else 1.0)
+        c_right = float(np.percentile(-y[right_mask], 5) - self.half_w) if np.sum(right_mask) >= 3 else (
+            float(np.min(-y[right_mask]) - self.half_w) if np.any(right_mask) else 1.0)
         c_side = min(c_left, c_right)
         c_total = max(0.0, c_left) + max(0.0, c_right)
 

@@ -111,7 +111,7 @@ def generate_launch_description():
             'max_height': ParameterValue(scan_max_height, value_type=float),
             'angle_min': -3.14159,
             'angle_max': 3.14159,
-            'angle_increment': 0.0087,  # ~0.5 deg
+            'angle_increment': 0.00436,  # ~0.25 deg (1440 beams, matches 2.5cm SLAM grid with zero ray gaps up to 5.7m)
             'scan_time': 0.1,
             'range_min': ParameterValue(range_min, value_type=float),
             'range_max': 25.0,

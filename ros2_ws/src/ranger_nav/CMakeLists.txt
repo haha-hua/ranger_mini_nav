@@ -7,11 +7,14 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(rclcpp_lifecycle REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
+find_package(nav2_mppi_controller REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(behaviortree_cpp_v3 REQUIRED)
 find_package(tf2 REQUIRED)
@@ -59,6 +62,7 @@ add_library(ranger_is_path_inscribed_valid_bt_node SHARED
 target_compile_definitions(ranger_is_path_inscribed_valid_bt_node PRIVATE BT_PLUGIN_EXPORT)
 ament_target_dependencies(ranger_is_path_inscribed_valid_bt_node
   rclcpp
+  rclcpp_action
   geometry_msgs
   nav_msgs
   nav2_msgs
@@ -80,11 +84,32 @@ ament_target_dependencies(ranger_known_free_cleanup_layer
 )
 pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)
 
+add_library(ranger_esdf_dynamic_critic SHARED
+  src/esdf_dynamic_critic.cpp
+)
+target_include_directories(ranger_esdf_dynamic_critic PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+target_compile_options(ranger_esdf_dynamic_critic PRIVATE -O3)
+ament_target_dependencies(ranger_esdf_dynamic_critic
+  rclcpp
+  rclcpp_lifecycle
+  sensor_msgs
+  geometry_msgs
+  nav_msgs
+  nav2_costmap_2d
+  nav2_mppi_controller
+  pluginlib
+  tf2
+  tf2_ros
+)
+pluginlib_export_plugin_description_file(nav2_mppi_controller mppi_critics_plugins.xml)
+
 install(TARGETS mid360_patchwork_filter_node
   DESTINATION lib/${PROJECT_NAME}
 )
 
-install(TARGETS ranger_is_path_inscribed_valid_bt_node ranger_known_free_cleanup_layer
+install(TARGETS ranger_is_path_inscribed_valid_bt_node ranger_known_free_cleanup_layer ranger_esdf_dynamic_critic
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
@@ -118,6 +143,14 @@ if(BUILD_TESTING)
     behaviortree_cpp_v3
     tf2_ros
   )
+
+  ament_add_gtest(test_esdf_dynamic_core
+    test/test_esdf_dynamic_core.cpp
+  )
+  target_include_directories(test_esdf_dynamic_core PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+  )
+  target_compile_options(test_esdf_dynamic_core PRIVATE -O3)
 endif()
 
 ament_package()

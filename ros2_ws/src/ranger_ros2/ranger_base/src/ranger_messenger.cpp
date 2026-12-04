@@ -7,6 +7,8 @@
 * @copyright Copyright (c) 2023 Weston Robot Pte. Ltd.
 */
 
+#include <algorithm>
+
 #include "ranger_base/ranger_messenger.hpp"
 
 #include "ranger_base/kinematics_model.hpp"
@@ -400,6 +402,12 @@ void RangerROSMessenger::UpdateOdometry(double linear, double angular,
 void RangerROSMessenger::TwistCmdCallback(geometry_msgs::msg::Twist::SharedPtr msg) {
   double steer_cmd = 0.0;
   double radius = 0.0;
+  const rclcpp::Time now = node_->get_clock()->now();
+  double cmd_dt = 0.05;
+  if (last_cmd_time_.nanoseconds() > 0) {
+    cmd_dt = std::clamp((now - last_cmd_time_).seconds(), 0.005, 0.20);
+  }
+  last_cmd_time_ = now;
 
   // analyze Twist msg and switch motion_mode
   // check for parking mode, only applicable to RangerMiniV2
@@ -414,32 +422,101 @@ void RangerROSMessenger::TwistCmdCallback(geometry_msgs::msg::Twist::SharedPtr m
       robot_->SetMotionMode(MotionState::MOTION_MODE_PARALLEL);
     }
   } else {
+    // Direction latch with +/-0.025 m/s hysteresis: prevents steering pods from violently
+    // flipping +/-40 deg across zero when linear.x has small near-zero jitter.
+    if (msg->linear.x > 0.025) {
+      drive_dir_sign_ = 1;
+    } else if (msg->linear.x < -0.025) {
+      drive_dir_sign_ = -1;
+    }
+
     steer_cmd = CalculateSteeringAngle(*msg, radius);
-    // Only switch to in-place SPINNING mode on deliberate high-rate pure-rotation commands
-    // (|linear.x| < 0.008 m/s and |angular.z| > 0.35 rad/s, e.g. RotationShim / Spin >= 0.40 rad/s).
-    // Low-speed MPPI corrections stay calmly in DUAL_ACKERMAN to eliminate X-wheel pod slamming & shaking!
-    if (std::abs(msg->linear.x) < 0.008 && std::abs(msg->angular.z) > 0.35) {
+    // Switch cleanly into in-place SPINNING mode on pure-rotation commands (e.g. Nav2 Spin):
+    // Ackermann kinematics enforce |wz| <= |vx|/0.476 < 0.021 when |vx| < 0.010, so |wz| > 0.12
+    // with |vx| < 0.010 is unambiguously an in-place spin across the full ramp-up/ramp-down.
+    if (std::abs(msg->linear.x) < 0.010 && std::abs(msg->angular.z) > 0.12) {
       motion_mode_ = MotionState::MOTION_MODE_SPINNING;
       robot_->SetMotionMode(MotionState::MOTION_MODE_SPINNING);
+      in_zero_cmd_ = false;
     } else {
       motion_mode_ = MotionState::MOTION_MODE_DUAL_ACKERMAN;
       robot_->SetMotionMode(MotionState::MOTION_MODE_DUAL_ACKERMAN);
-      // Avoid snapping steering pods to +/-40 deg when nearly stopped with tiny angular.z noise
-      if (std::abs(msg->linear.x) < 0.008) {
-        steer_cmd = 0.0;
+      if (std::abs(msg->linear.x) < 0.012 && std::abs(msg->angular.z) < 0.03) {
+        if (!in_zero_cmd_) {
+          in_zero_cmd_ = true;
+          zero_cmd_since_ = now;
+        }
+        // Hold steering angle during brief pauses; only relax to 0 after 0.45s of full stop
+        if ((now - zero_cmd_since_).seconds() < 0.45) {
+          steer_cmd = last_steer_cmd_;
+        } else {
+          steer_cmd = 0.0;
+        }
+      } else {
+        in_zero_cmd_ = false;
+        if (std::abs(msg->linear.x) < 0.012) {
+          // Keep current steering lock when stopped with non-zero turn intent instead of snapping to 0
+          steer_cmd = last_steer_cmd_;
+        }
       }
     }
   }
   // send motion command to robot
   switch (motion_mode_) {
     case MotionState::MOTION_MODE_DUAL_ACKERMAN: {
-      if (steer_cmd > robot_params_.max_steer_angle_ackermann) {
-        steer_cmd = robot_params_.max_steer_angle_ackermann;
+      steer_cmd = std::clamp(
+        steer_cmd,
+        -robot_params_.max_steer_angle_ackermann,
+        robot_params_.max_steer_angle_ackermann);
+
+      // 1) Low-speed opposite-steer debounce: prevent pods from flipping left<->right across zero
+      //    on brief 1-4 cycle controller noise bursts while maneuvering slowly.
+      if (std::abs(msg->linear.x) < 0.22 &&
+          std::abs(last_steer_cmd_) > 0.12 &&
+          (steer_cmd * last_steer_cmd_ < -0.008))
+      {
+        if (!pending_steer_flip_) {
+          pending_steer_flip_ = true;
+          opposite_steer_since_ = now;
+        }
+        if ((now - opposite_steer_since_).seconds() < 0.22) {
+          steer_cmd = last_steer_cmd_;
+        }
+      } else {
+        pending_steer_flip_ = false;
       }
-      if (steer_cmd < -robot_params_.max_steer_angle_ackermann) {
-        steer_cmd = -robot_params_.max_steer_angle_ackermann;
+
+      // 2) Micro-chatter deadband (~2.6 deg) to stop steering motors hunting on tiny adjustments
+      if (std::abs(steer_cmd) > 0.045 && std::abs(steer_cmd - last_steer_cmd_) < 0.045) {
+        steer_cmd = last_steer_cmd_;
       }
-      robot_->SetMotionCommand(msg->linear.x, steer_cmd);
+
+      // 3) Smooth steering slew-rate limiter (1.45 rad/s ~= 83 deg/s):
+      //    reaches 40 deg full lock in ~0.48s while physically blocking 2Hz left-right oscillation.
+      const double max_delta = 1.45 * cmd_dt;
+      steer_cmd = std::clamp(steer_cmd, last_steer_cmd_ - max_delta, last_steer_cmd_ + max_delta);
+      last_steer_cmd_ = steer_cmd;
+
+      // 4) Minimum effective driving speed floor (0.10 m/s) to eliminate chassis creeping:
+      //    - |linear.x| < 0.020 m/s -> clean full stop (0.0 m/s) for goal arrival & e-stop;
+      //    - 0.020 <= |linear.x| < 0.10 m/s -> lift to +/-0.10 m/s along the exact same
+      //      turning radius steer_cmd so the car moves crisply instead of crawling/stalling.
+      double eff_linear_x = msg->linear.x;
+      if (std::abs(eff_linear_x) < 0.020) {
+        eff_linear_x = 0.0;
+      } else if (std::abs(eff_linear_x) < 0.10) {
+        eff_linear_x = std::copysign(0.10, eff_linear_x);
+      }
+
+      // DualAckermanModel body longitudinal speed is u_v * cos(phi_central):
+      // compensate 1/cos(phi_central) so actual body vx and curvature match cmd_vel 1:1.
+      const double phi_central = ConvertInnerAngleToCentral(steer_cmd);
+      const double cos_phi = std::max(0.75, std::cos(phi_central));
+      const double wheel_vel_cmd = std::clamp(
+        eff_linear_x / cos_phi,
+        -robot_params_.max_linear_speed,
+        robot_params_.max_linear_speed);
+      robot_->SetMotionCommand(wheel_vel_cmd, steer_cmd);
       break;
     }
     case MotionState::MOTION_MODE_PARALLEL: {
@@ -519,27 +596,30 @@ double RangerROSMessenger::CalculateSteeringAngle(geometry_msgs::msg::Twist msg,
   double angular = std::abs(msg.angular.z);
 
   if (angular < 1e-6) {
-    radius = std::numeric_limits<double>::infinity(); 
-    return 0.0; 
+    radius = std::numeric_limits<double>::infinity();
+    return 0.0;
   }
-  // Circular motion: clamp denominator at 0.08 m/s so creeping corrections (<0.08 m/s)
-  // produce smooth small steering angles instead of snapping to +/-40 deg full lock,
-  // while preserving exact Ackermann geometry for deliberate slow turns (>=0.08 m/s)
-  const double v_eff = std::max(linear, 0.08);
+  // Use latched drive_dir_sign_ near zero velocity to prevent sign-flip steering slams,
+  // while preserving exact curvature R = |vx| / |wz| down to the 0.02 m/s move threshold.
+  const double v_eff = std::max(linear, 0.02);
   radius = v_eff / angular;
-  int k = (msg.angular.z * msg.linear.x) >= 0 ? 1 : -1;
+  const int dir_x = (linear > 0.025) ? ((msg.linear.x >= 0.0) ? 1 : -1) : drive_dir_sign_;
+  const int dir_w = (msg.angular.z >= 0.0) ? 1 : -1;
+  const int k = dir_x * dir_w;
 
-  double l, w, phi_i, x;
-  l = robot_params_.wheelbase;
-  w = robot_params_.track;
-  x = sqrt(radius * radius + (l / 2) * (l / 2));
-  // phi_i = atan((l / 2) / (x - w / 2));
-  phi_i = atan((l / 2) / radius);
+  const double l = robot_params_.wheelbase;
+  // Exact inverse of DualAckermanModel / ConvertInnerAngleToCentral:
+  // 1) Central virtual steering angle phi_c = atan((L/2) / R), clamped to max_steer_angle_central;
+  // 2) Convert central angle -> inner-wheel steering command expected by Ranger CAN firmware
+  //    (for R_min=0.4764m: phi_c=27.4 deg -> phi_inner=40.0 deg = 0.6981 rad full lock!).
+  const double phi_central = std::min(
+    std::atan((l / 2.0) / radius),
+    robot_params_.max_steer_angle_central);
+  const double phi_inner = std::min(
+    ConvertCentralAngleToInner(phi_central),
+    robot_params_.max_steer_angle_ackermann);
 
-  const double max_phi_rad = 40.0 * M_PI / 180.0;
-  phi_i = std::min(phi_i, max_phi_rad);
-
-  return k * phi_i;
+  return k * phi_inner;
 }
 
 double RangerROSMessenger::ConvertInnerAngleToCentral(double angle) {

@@ -116,6 +116,15 @@ class RangerROSMessenger : public std::enable_shared_from_this<RangerROSMessenge
   double position_x_ = 0.0;
   double position_y_ = 0.0;
   double theta_ = 0.0;
+
+  // steering stability & exact dual-Ackermann state
+  int drive_dir_sign_ = 1;
+  double last_steer_cmd_ = 0.0;
+  rclcpp::Time last_cmd_time_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time zero_cmd_since_{0, 0, RCL_ROS_TIME};
+  bool in_zero_cmd_ = false;
+  rclcpp::Time opposite_steer_since_{0, 0, RCL_ROS_TIME};
+  bool pending_steer_flip_ = false;
 };
 }  // namespace westonrobot
 

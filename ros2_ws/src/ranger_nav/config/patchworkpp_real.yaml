@@ -40,16 +40,16 @@ mid360_patchwork_filter:
       residual_ground_patch_radius: 3.5
       min_obstacle_height_above_ground: 0.20 # 仅保留高于自适应拟合地面 0.20m 以上的物体, 滤除低矮杂物与地板边缘噪点
 
-    # 2) 自车 CropBox 过滤 (在 Patchwork++ 输出的非地面点云上执行，livox_frame 坐标系)
-    #    车长 0.82m × 车宽 0.60m，雷达位于 base_link (+0.21, 0, +0.20)
-    #    水平严格贴合真实车身 (x∈[-0.64,+0.22], y∈[-0.305,+0.305]) 避免近墙被误删;
+    # 2) 自车 CropBox 过滤 (在 Patchwork++ 之前及非地面点云上执行，livox_frame 坐标系)
+    #    实测车长 0.74m × 车宽 0.50m，雷达位于 base_link (+0.21, 0, +0.20)
+    #    水平严格贴合真实车身 (x∈[-0.59,+0.17], y∈[-0.255,+0.255])，避免误删 26~30cm 处贴近的真实立柱/墙面;
     #    z_max=0.35 完整罩住雷达后方实测 z<=0.181m 的车顶支架/机箱结构，杜绝自车假障碍导致 Starting point in lethal space
     self_crop:
       enabled: true
-      x_min: -0.64
-      x_max: 0.22
-      y_min: -0.305
-      y_max: 0.305
+      x_min: -0.59
+      x_max: 0.17
+      y_min: -0.255
+      y_max: 0.255
       z_min: -0.60
       z_max: 0.35
 
@@ -80,10 +80,10 @@ mid360_patchwork_filter:
       radius: 0.22
       min_neighbors: 4
 
-    # 5) 局部 STVL 专用的车尾紧贴尾流屏蔽 (前进时启用，倒车立即全恢复；仅屏蔽车尾 -0.42m 之后, 不擦除后轮侧旁障碍)
+    # 5) 局部 STVL 专用的车尾紧贴尾流屏蔽 (前进时启用，倒车立即全恢复；仅屏蔽车尾 -0.38m 之后, 不擦除后轮侧旁障碍)
     local_rear_wake:
       enabled: true
       xb_min: -1.30
-      xb_max: -0.42
-      abs_yb_max: 0.28
+      xb_max: -0.38
+      abs_yb_max: 0.23
       reverse_hold_sec: 0.45

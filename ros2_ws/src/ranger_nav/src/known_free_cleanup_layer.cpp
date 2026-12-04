@@ -41,15 +41,24 @@ public:
     auto node = node_.lock();
     if (node) {
       declareParameter("enabled", rclcpp::ParameterValue(true));
-      declareParameter("robot_clear_radius", rclcpp::ParameterValue(0.45));
+      declareParameter("robot_clear_radius", rclcpp::ParameterValue(0.55));
+      declareParameter("clear_robot_footprint_obstacles", rclcpp::ParameterValue(true));
+      declareParameter("footprint_clear_padding", rclcpp::ParameterValue(0.025));
+      declareParameter("footprint_live_obstacle_cost", rclcpp::ParameterValue(252));
       declareParameter("min_free_neighbors", rclcpp::ParameterValue(6));
       declareParameter("max_island_cells", rclcpp::ParameterValue(20));
       declareParameter("min_island_free_ratio", rclcpp::ParameterValue(0.65));
       declareParameter("shadow_margin_radius", rclcpp::ParameterValue(0.30));
       declareParameter("shadow_margin_lethal_clearance", rclcpp::ParameterValue(0.26));
       declareParameter("shadow_margin_cost", rclcpp::ParameterValue(210));
+      declareParameter("filter_static_wall_bleed", rclcpp::ParameterValue(true));
       node->get_parameter(name_ + ".enabled", enabled_);
       node->get_parameter(name_ + ".robot_clear_radius", robot_clear_radius_);
+      node->get_parameter(
+        name_ + ".clear_robot_footprint_obstacles", clear_robot_footprint_obstacles_);
+      node->get_parameter(name_ + ".footprint_clear_padding", footprint_clear_padding_);
+      node->get_parameter(
+        name_ + ".footprint_live_obstacle_cost", footprint_live_obstacle_cost_);
       node->get_parameter(name_ + ".min_free_neighbors", min_free_neighbors_);
       node->get_parameter(name_ + ".max_island_cells", max_island_cells_);
       node->get_parameter(name_ + ".min_island_free_ratio", min_island_free_ratio_);
@@ -57,8 +66,12 @@ public:
       node->get_parameter(
         name_ + ".shadow_margin_lethal_clearance", shadow_margin_lethal_clearance_);
       node->get_parameter(name_ + ".shadow_margin_cost", shadow_margin_cost_);
+      node->get_parameter(name_ + ".filter_static_wall_bleed", filter_static_wall_bleed_);
     }
     current_ = true;
+    footprint_clear_padding_ = std::max(0.0, footprint_clear_padding_);
+    footprint_live_obstacle_cost_ = std::clamp(
+      footprint_live_obstacle_cost_, 0, static_cast<int>(nav2_costmap_2d::MAX_NON_OBSTACLE));
     min_free_neighbors_ = std::clamp(min_free_neighbors_, 1, 8);
     max_island_cells_ = std::max(0, max_island_cells_);
     min_island_free_ratio_ = std::clamp(min_island_free_ratio_, 0.5, 1.0);
@@ -80,7 +93,7 @@ public:
   }
 
   void updateBounds(
-    double robot_x, double robot_y, double /*robot_yaw*/,
+    double robot_x, double robot_y, double robot_yaw,
     double * min_x, double * min_y, double * max_x, double * max_y) override
   {
     if (!enabled_) {
@@ -88,6 +101,7 @@ public:
     }
     robot_x_ = robot_x;
     robot_y_ = robot_y;
+    robot_yaw_ = robot_yaw;
     has_robot_pose_ = true;
 
     const double pad = std::max(0.1, robot_clear_radius_ + shadow_margin_radius_ + 0.05);
@@ -119,8 +133,90 @@ public:
     unsigned char * grid = master_grid.getCharMap();
     const double res = master_grid.getResolution();
 
+    // 0) Suppress 1-cell STVL wall-surface bleed adjacent to existing static /map walls:
+    //    3D LiDAR noise/TF jitter (±2cm) rounds static wall returns across the 5cm cell boundary
+    //    into the immediately adjacent /map-FREE cell, shrinking 80cm doorways to 70cm and 90cm
+    //    L-turns to 80cm in global_costmap. Clear a master LETHAL cell ONLY when:
+    //      (a) static_layer marks that world cell strictly FREE_SPACE (0),
+    //      (b) at least one 8-neighbor in static_layer is LETHAL_OBSTACLE (254), and
+    //      (c) for every static-lethal 8-neighbor direction (dx, dy), the opposite inward cell
+    //          (i - dx, j - dy) in master_grid is NOT LETHAL_OBSTACLE (so any real unmapped
+    //          obstacle >= 2 cells deep, detached obstacle, or closed door stays 100% LETHAL).
+    //    Real-time collision checking remains enforced at 2.5cm by local_costmap ESDF.
+    if (filter_static_wall_bleed_) {
+      const nav2_costmap_2d::Costmap2D * static_cm = findStaticCostmap();
+      if (static_cm != nullptr) {
+        const unsigned int ssx = static_cm->getSizeInCellsX();
+        const unsigned int ssy = static_cm->getSizeInCellsY();
+        const int bx0 = std::max(1, min_i);
+        const int bx1 = std::min(sx - 1, max_i);
+        const int by0 = std::max(1, min_j);
+        const int by1 = std::min(sy - 1, max_j);
+
+        bleed_clear_indices_.clear();
+        for (int j = by0; j < by1; ++j) {
+          const size_t row = static_cast<size_t>(j) * sx;
+          for (int i = bx0; i < bx1; ++i) {
+            const size_t idx = row + static_cast<size_t>(i);
+            if (grid[idx] != nav2_costmap_2d::LETHAL_OBSTACLE) {
+              continue;
+            }
+            double wx = 0.0, wy = 0.0;
+            unsigned int smx = 0, smy = 0;
+            master_grid.mapToWorld(static_cast<unsigned int>(i), static_cast<unsigned int>(j), wx, wy);
+            if (!static_cm->worldToMap(wx, wy, smx, smy)) {
+              continue;
+            }
+            if (static_cm->getCost(smx, smy) != nav2_costmap_2d::FREE_SPACE) {
+              continue;
+            }
+
+            bool has_static_wall_nb = false;
+            bool protrudes_inward = false;
+            for (int dj = -1; dj <= 1 && !protrudes_inward; ++dj) {
+              const int nsy = static_cast<int>(smy) + dj;
+              if (nsy < 0 || nsy >= static_cast<int>(ssy)) {
+                continue;
+              }
+              for (int di = -1; di <= 1; ++di) {
+                if (di == 0 && dj == 0) {
+                  continue;
+                }
+                const int nsx = static_cast<int>(smx) + di;
+                if (nsx < 0 || nsx >= static_cast<int>(ssx)) {
+                  continue;
+                }
+                if (static_cm->getCost(static_cast<unsigned int>(nsx), static_cast<unsigned int>(nsy)) ==
+                    nav2_costmap_2d::LETHAL_OBSTACLE)
+                {
+                  has_static_wall_nb = true;
+                  const int opp_i = i - di;
+                  const int opp_j = j - dj;
+                  if (opp_i >= 0 && opp_i < sx && opp_j >= 0 && opp_j < sy) {
+                    if (grid[static_cast<size_t>(opp_j) * sx + static_cast<size_t>(opp_i)] ==
+                        nav2_costmap_2d::LETHAL_OBSTACLE)
+                    {
+                      protrudes_inward = true;
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+            if (has_static_wall_nb && !protrudes_inward) {
+              bleed_clear_indices_.push_back(idx);
+            }
+          }
+        }
+        for (const size_t idx : bleed_clear_indices_) {
+          grid[idx] = nav2_costmap_2d::FREE_SPACE;
+        }
+      }
+    }
+
     // 1) Clear NO_INFORMATION inside robot_clear_radius around current robot center
-    //    so start pose is never trapped in local sensor blind spots.
+    //    so start pose is never trapped in local sensor blind spots (especially the rear
+    //    chassis occlusion cone).
     if (has_robot_pose_ && robot_clear_radius_ > 0.0) {
       unsigned int rx_cell = 0;
       unsigned int ry_cell = 0;
@@ -140,6 +236,88 @@ public:
               if (grid[idx] == nav2_costmap_2d::NO_INFORMATION) {
                 grid[idx] = nav2_costmap_2d::FREE_SPACE;
               }
+            }
+          }
+        }
+      }
+    }
+
+    // 1b) Demote LETHAL_OBSTACLE cells strictly overlapping the robot's current discretized
+    //     start footprint (and inscribed start-center disk) to a high non-lethal repulsion cost
+    //     (default 250 < INSCRIBED 253). Because a rigid robot physically occupies its current
+    //     pose, any lethal cell inside/grazing the start footprint is either a stale static /map
+    //     remnant (e.g. a person/chair that moved away while occluded behind the chassis) or a
+    //     sub-cell quantization overlap from SmacPlannerHybrid's floor() start truncation + 5deg
+    //     angle binning. Demoting only these immediate start-overlap cells to 250 prevents false
+    //     "Starting point in lethal space!" lockups while keeping strong A* repulsion away from
+    //     the obstacle, leaving every obstacle >= 1 cell outside the chassis 100% LETHAL, and
+    //     leaving local_costmap + EsdfDynamicCritic 100% untouched for real-time collision safety.
+    if (has_robot_pose_ && clear_robot_footprint_obstacles_ && layered_costmap_ != nullptr) {
+      unsigned int rx_cell = 0;
+      unsigned int ry_cell = 0;
+      if (master_grid.worldToMap(robot_x_, robot_y_, rx_cell, ry_cell)) {
+        double half_len = layered_costmap_->getInscribedRadius();
+        double half_wid = layered_costmap_->getInscribedRadius();
+        const auto & fp = layered_costmap_->getFootprint();
+        if (!fp.empty()) {
+          half_len = 0.0;
+          half_wid = 0.0;
+          for (const auto & pt : fp) {
+            half_len = std::max(half_len, std::abs(static_cast<double>(pt.x)));
+            half_wid = std::max(half_wid, std::abs(static_cast<double>(pt.y)));
+          }
+        }
+        const double inscribed_r = layered_costmap_->getInscribedRadius();
+        const double pad = footprint_clear_padding_ + 0.5 * res;
+        const double ext_len_rear = half_len + pad;
+        const double ext_len_front = half_len + 0.35 * res;
+        const double ext_wid = half_wid + pad;
+        const double inscribed_clear_r = inscribed_r + 0.6 * res;
+        const double inscribed_clear_r2 = inscribed_clear_r * inscribed_clear_r;
+
+        // Cover both the true continuous robot pose and SmacPlannerHybrid's integer-truncated
+        // start cell origin/center so start-pose collision checking is guaranteed consistent.
+        const double qx_origin = master_grid.getOriginX() + static_cast<double>(rx_cell) * res;
+        const double qy_origin = master_grid.getOriginY() + static_cast<double>(ry_cell) * res;
+        const double qx_center = qx_origin + 0.5 * res;
+        const double qy_center = qy_origin + 0.5 * res;
+        const double c_yaw = std::cos(robot_yaw_);
+        const double s_yaw = std::sin(robot_yaw_);
+
+        const double search_r = std::hypot(ext_len_rear, ext_wid) + res;
+        const int r_cells = static_cast<int>(std::ceil(search_r / res));
+        const int x0 = std::max(min_i, static_cast<int>(rx_cell) - r_cells);
+        const int x1 = std::min(max_i, static_cast<int>(rx_cell) + r_cells + 1);
+        const int y0 = std::max(min_j, static_cast<int>(ry_cell) - r_cells);
+        const int y1 = std::min(max_j, static_cast<int>(ry_cell) + r_cells + 1);
+        const unsigned char demote_cost = static_cast<unsigned char>(footprint_live_obstacle_cost_);
+
+        auto inRotatedBox = [&](double wx, double wy, double ax, double ay) -> bool {
+          const double dx = wx - ax;
+          const double dy = wy - ay;
+          const double lx = c_yaw * dx + s_yaw * dy;
+          const double ly = -s_yaw * dx + c_yaw * dy;
+          return (lx >= -ext_len_rear) && (lx <= ext_len_front) && (std::abs(ly) <= ext_wid);
+        };
+
+        for (int j = y0; j < y1; ++j) {
+          const size_t row = static_cast<size_t>(j) * static_cast<size_t>(sx);
+          for (int i = x0; i < x1; ++i) {
+            const size_t idx = row + static_cast<size_t>(i);
+            if (grid[idx] != nav2_costmap_2d::LETHAL_OBSTACLE) {
+              continue;
+            }
+            double wx = 0.0, wy = 0.0;
+            master_grid.mapToWorld(static_cast<unsigned int>(i), static_cast<unsigned int>(j), wx, wy);
+            const double dqc_x = wx - qx_center;
+            const double dqc_y = wy - qy_center;
+            const bool in_inscribed = (dqc_x * dqc_x + dqc_y * dqc_y) <= inscribed_clear_r2;
+            if (in_inscribed ||
+                inRotatedBox(wx, wy, robot_x_, robot_y_) ||
+                inRotatedBox(wx, wy, qx_origin, qy_origin) ||
+                inRotatedBox(wx, wy, qx_center, qy_center))
+            {
+              grid[idx] = demote_cost;
             }
           }
         }
@@ -512,19 +690,25 @@ private:
     return nullptr;
   }
 
-  double robot_clear_radius_{0.45};
+  double robot_clear_radius_{0.55};
+  bool clear_robot_footprint_obstacles_{true};
+  double footprint_clear_padding_{0.025};
+  int footprint_live_obstacle_cost_{250};
   int min_free_neighbors_{6};
   int max_island_cells_{20};
   double min_island_free_ratio_{0.65};
   double shadow_margin_radius_{0.30};
   double shadow_margin_lethal_clearance_{0.26};
   int shadow_margin_cost_{210};
+  bool filter_static_wall_bleed_{true};
   double robot_x_{0.0};
   double robot_y_{0.0};
+  double robot_yaw_{0.0};
   bool has_robot_pose_{false};
   int cached_disk_r_cells_{-1};
   double cached_disk_r_exact_{-1.0};
   std::vector<std::pair<int, int>> lethal_disk_;
+  std::vector<size_t> bleed_clear_indices_;
   std::vector<size_t> fill_indices_;
   std::vector<uint32_t> visit_stamp_;
   std::vector<size_t> bfs_queue_;

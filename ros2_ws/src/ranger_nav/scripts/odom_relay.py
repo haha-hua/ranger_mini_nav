@@ -159,9 +159,9 @@ class OdomRelay(Node):
             valid_idx = np.flatnonzero(valid)
             xb = r[valid_idx] * cos_a[valid_idx] + self.lidar_x
             yb = r[valid_idx] * sin_a[valid_idx]
-            # Direct rear-butt shadow behind rear axle (xb in [-1.30, -0.32], |yb| <= 0.32m):
-            # Side walls even in 72cm corridors (|yb| >= 0.36m) and 90cm T-junctions (|yb| >= 0.45m) are untouched.
-            rear_wake = (xb < -0.32) & (xb > -1.30) & (np.abs(yb) <= 0.32)
+            # Direct rear-butt shadow behind rear axle (xb in [-1.30, -0.38], |yb| <= 0.23m):
+            # Side walls even in 58cm corridors (|yb| >= 0.29m) and 75cm turns are untouched.
+            rear_wake = (xb < -0.38) & (xb > -1.30) & (np.abs(yb) <= 0.23)
             if np.any(rear_wake):
                 r[valid_idx[rear_wake]] = np.inf
                 had_rear_wake = True

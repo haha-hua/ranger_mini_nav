@@ -110,6 +110,7 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
     pw_params.enable_RVPF = declare_parameter<bool>("patchworkpp.enable_RVPF", true);
     pw_params.enable_TGR = declare_parameter<bool>("patchworkpp.enable_TGR", true);
     pw_params.sensor_height = declare_parameter<double>("patchworkpp.sensor_height", 0.42);
+    pw_sensor_height_ = static_cast<float>(pw_params.sensor_height);
     pw_params.num_iter = declare_parameter<int>("patchworkpp.num_iter", 3);
     pw_params.num_lpr = declare_parameter<int>("patchworkpp.num_lpr", 15);
     pw_params.num_min_pts = declare_parameter<int>("patchworkpp.num_min_pts", 6);
@@ -143,6 +144,10 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
         static_cast<float>(declare_parameter<double>("patchworkpp.residual_ground_patch_radius", 3.5));
     min_obs_height_above_ground_ = static_cast<float>(
         declare_parameter<double>("patchworkpp.min_obstacle_height_above_ground", residual_gnd_margin_));
+    ground_origin_tol_ = static_cast<float>(
+        declare_parameter<double>("patchworkpp.ground_origin_tolerance", 0.14));
+    ground_max_slope_tan_ = static_cast<float>(
+        declare_parameter<double>("patchworkpp.ground_max_slope_tan", 0.14));
 
     // 2. Self-vehicle CropBox (livox_frame; negative crop removes ego chassis/mast/grazing tail)
     //    Ranger Mini V3: 0.82m x 0.60m, lidar at (+0.21, 0, +0.20) wrt base_link.
@@ -292,19 +297,57 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
     }
 
     // ------------------------------------------------------------------
-    // Stage 1: Patchwork++ ground segmentation
+    // Stage 1: Patchwork++ ground segmentation with physical floor-envelope gating
     // ------------------------------------------------------------------
-    Eigen::MatrixXf cloud_mat(static_cast<Eigen::Index>(raw_pts.size()), 4);
+    // On Mid-360 (-7 deg bottom FOV at ~0.50m mount height), rays do not reach a flat
+    // floor until ~3.8m away. Inside cramped indoor offices (<3.5m to desks/walls),
+    // feeding ego-chassis points and +2.2m ceiling points directly into Patchwork++
+    // causes CZM sectors to fit the ceiling or tabletops as "ground" and wipe out
+    // 50-100% of real walls. Gate Patchwork++ input by a slope-adaptive floor envelope
+    // (and exclude ego-box points), validate the fitted plane's origin Z intercept
+    // against -sensor_height, and fall back to the calibrated nominal floor plane when
+    // no true floor is visible.
+    std::vector<std::size_t> pw_indices;
+    std::vector<std::size_t> direct_nonground_indices;
+    pw_indices.reserve(raw_pts.size());
+    direct_nonground_indices.reserve(raw_pts.size());
+
+    const float nominal_gnd_z = -pw_sensor_height_;
+    const float pw_z_upper_hard = nominal_gnd_z + 1.50f;
     for (std::size_t i = 0; i < raw_pts.size(); ++i) {
-      cloud_mat(static_cast<Eigen::Index>(i), 0) = raw_pts[i].x;
-      cloud_mat(static_cast<Eigen::Index>(i), 1) = raw_pts[i].y;
-      cloud_mat(static_cast<Eigen::Index>(i), 2) = raw_pts[i].z;
-      cloud_mat(static_cast<Eigen::Index>(i), 3) = raw_pts[i].intensity;
+      const auto &rp = raw_pts[i];
+      if (crop_enabled_ &&
+          rp.x >= crop_min_x_ && rp.x <= crop_max_x_ &&
+          rp.y >= crop_min_y_ && rp.y <= crop_max_y_ &&
+          rp.z >= crop_min_z_ && rp.z <= crop_max_z_) {
+        continue;
+      }
+      const float r_xy = std::hypot(rp.x, rp.y);
+      const float slope_allow = ground_max_slope_tan_ * r_xy;
+      const float z_upper = std::min(nominal_gnd_z + ground_origin_tol_ + slope_allow, pw_z_upper_hard);
+      const float z_lower = nominal_gnd_z - 0.35f - slope_allow;
+      if (rp.z <= z_upper && rp.z >= z_lower) {
+        pw_indices.push_back(i);
+      } else if (rp.z > z_upper) {
+        direct_nonground_indices.push_back(i);
+      }
     }
 
-    patchwork_->estimateGround(cloud_mat);
-    const Eigen::VectorXi nonground_idx = patchwork_->getNongroundIndices();
-    const Eigen::VectorXi ground_idx = patchwork_->getGroundIndices();
+    Eigen::VectorXi nonground_idx;
+    Eigen::VectorXi ground_idx;
+    if (pw_indices.size() >= 20) {
+      Eigen::MatrixXf cloud_mat(static_cast<Eigen::Index>(pw_indices.size()), 4);
+      for (std::size_t i = 0; i < pw_indices.size(); ++i) {
+        const auto &rp = raw_pts[pw_indices[i]];
+        cloud_mat(static_cast<Eigen::Index>(i), 0) = rp.x;
+        cloud_mat(static_cast<Eigen::Index>(i), 1) = rp.y;
+        cloud_mat(static_cast<Eigen::Index>(i), 2) = rp.z;
+        cloud_mat(static_cast<Eigen::Index>(i), 3) = rp.intensity;
+      }
+      patchwork_->estimateGround(cloud_mat);
+      nonground_idx = patchwork_->getNongroundIndices();
+      ground_idx = patchwork_->getGroundIndices();
+    }
 
     // Build slope-adaptive fallback ground reference directly from Patchwork++'s confirmed ground
     // points and upright patch planes (handles sparse/wall-adjacent CZM patches without fixed Z slicing).
@@ -314,7 +357,7 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
     };
     std::vector<PatchPlane> valid_planes;
     bool has_global_plane = false;
-    Eigen::Vector3f global_c = Eigen::Vector3f::Zero();
+    Eigen::Vector3f global_c(0.0f, 0.0f, nominal_gnd_z);
     Eigen::Vector3f global_n(0.0f, 0.0f, 1.0f);
 
     if (residual_gnd_enabled_ && ground_idx.size() >= 20) {
@@ -324,14 +367,15 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
       std::size_t cnt = 0;
       for (Eigen::Index k = 0; k < ground_idx.size(); ++k) {
         const int gi = ground_idx(k);
-        if (gi < 0 || static_cast<std::size_t>(gi) >= raw_pts.size()) continue;
-        const double x = raw_pts[gi].x, y = raw_pts[gi].y, z = raw_pts[gi].z;
+        if (gi < 0 || static_cast<std::size_t>(gi) >= pw_indices.size()) continue;
+        const auto &rp = raw_pts[pw_indices[static_cast<std::size_t>(gi)]];
+        const double x = rp.x, y = rp.y, z = rp.z;
         sx += x; sy += y; sz += z;
         sxx += x * x; syy += y * y; szz += z * z;
         sxy += x * y; sxz += x * z; syz += y * z;
         ++cnt;
       }
-      if (cnt >= 20) {
+      if (cnt >= 40) {
         const double inv = 1.0 / static_cast<double>(cnt);
         const double mx = sx * inv, my = sy * inv, mz = sz * inv;
         const double inv_d = 1.0 / static_cast<double>(cnt - 1);
@@ -346,10 +390,20 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
         eig.computeDirect(cov, Eigen::ComputeEigenvectors);
         Eigen::Vector3f n = eig.eigenvectors().col(0);
         if (n.z() < 0.0f) n = -n;
-        if (n.z() >= pw_uprightness_thr_) {
-          global_c = Eigen::Vector3f(static_cast<float>(mx), static_cast<float>(my), static_cast<float>(mz));
-          global_n = n.normalized();
-          has_global_plane = true;
+        n.normalize();
+        const float min_global_nz = std::max(pw_uprightness_thr_, 0.965f);
+        if (n.z() >= min_global_nz) {
+          const Eigen::Vector3f cand_c(
+              static_cast<float>(mx), static_cast<float>(my), static_cast<float>(mz));
+          const float r_c = std::hypot(cand_c.x(), cand_c.y());
+          const float z_at_origin =
+              cand_c.z() + (n.x() * cand_c.x() + n.y() * cand_c.y()) / n.z();
+          if (std::fabs(z_at_origin - nominal_gnd_z) <= ground_origin_tol_ &&
+              std::fabs(cand_c.z() - nominal_gnd_z) <= ground_origin_tol_ + 0.10f * r_c) {
+            global_c = cand_c;
+            global_n = n;
+            has_global_plane = true;
+          }
         }
       }
 
@@ -381,16 +435,19 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
 
     if (publish_ground_ && ground_pub_ && ground_pub_->get_subscription_count() > 0) {
       pcl::PointCloud<pcl::PointXYZI> gnd_cloud;
-      gnd_cloud.points.reserve(static_cast<std::size_t>(ground_idx.size()));
-      for (Eigen::Index k = 0; k < ground_idx.size(); ++k) {
-        const int gi = ground_idx(k);
-        if (gi >= 0 && static_cast<std::size_t>(gi) < raw_pts.size()) {
-          pcl::PointXYZI gp;
-          gp.x = raw_pts[gi].x;
-          gp.y = raw_pts[gi].y;
-          gp.z = raw_pts[gi].z;
-          gp.intensity = raw_pts[gi].intensity;
-          gnd_cloud.points.push_back(gp);
+      if (has_global_plane) {
+        gnd_cloud.points.reserve(static_cast<std::size_t>(ground_idx.size()));
+        for (Eigen::Index k = 0; k < ground_idx.size(); ++k) {
+          const int gi = ground_idx(k);
+          if (gi >= 0 && static_cast<std::size_t>(gi) < pw_indices.size()) {
+            const auto &rp = raw_pts[pw_indices[static_cast<std::size_t>(gi)]];
+            pcl::PointXYZI gp;
+            gp.x = rp.x;
+            gp.y = rp.y;
+            gp.z = rp.z;
+            gp.intensity = rp.intensity;
+            gnd_cloud.points.push_back(gp);
+          }
         }
       }
       gnd_cloud.width = static_cast<std::uint32_t>(gnd_cloud.points.size());
@@ -401,32 +458,32 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
 
     auto nonground_cloud = std::make_shared<pcl::PointCloud<pcl::PointXYZI>>();
     std::vector<std::uint8_t> nonground_tags;
-    nonground_cloud->points.reserve(static_cast<std::size_t>(nonground_idx.size()));
-    nonground_tags.reserve(static_cast<std::size_t>(nonground_idx.size()));
+    nonground_cloud->points.reserve(pw_indices.size() + direct_nonground_indices.size());
+    nonground_tags.reserve(pw_indices.size() + direct_nonground_indices.size());
     const float patch_r2_max = residual_gnd_patch_radius_ * residual_gnd_patch_radius_;
     const float min_obs_h = std::max(residual_gnd_margin_, min_obs_height_above_ground_);
     const float check_global_h_max = std::max(0.35f, min_obs_h + 0.15f);
-    for (Eigen::Index k = 0; k < nonground_idx.size(); ++k) {
-      const int ni = nonground_idx(k);
-      if (ni < 0 || static_cast<std::size_t>(ni) >= raw_pts.size()) continue;
-      const auto &rp = raw_pts[ni];
-      if (residual_gnd_enabled_ && has_global_plane) {
+
+    auto appendCandidate = [&](const RawPoint &rp) {
+      if (residual_gnd_enabled_) {
         const Eigen::Vector3f pt(rp.x, rp.y, rp.z);
         const float h_global = global_n.dot(pt - global_c);
         if (h_global < check_global_h_max) {
           float h_local = h_global;
-          float best_d2 = patch_r2_max;
-          for (const auto &pl : valid_planes) {
-            const float dx = rp.x - pl.c.x();
-            const float dy = rp.y - pl.c.y();
-            const float d2 = dx * dx + dy * dy;
-            if (d2 < best_d2) {
-              best_d2 = d2;
-              h_local = pl.n.dot(pt - pl.c);
+          if (has_global_plane) {
+            float best_d2 = patch_r2_max;
+            for (const auto &pl : valid_planes) {
+              const float dx = rp.x - pl.c.x();
+              const float dy = rp.y - pl.c.y();
+              const float d2 = dx * dx + dy * dy;
+              if (d2 < best_d2) {
+                best_d2 = d2;
+                h_local = pl.n.dot(pt - pl.c);
+              }
             }
           }
           if (h_local <= min_obs_h) {
-            continue;
+            return;
           }
         }
       }
@@ -437,6 +494,24 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
       p.intensity = rp.intensity;
       nonground_cloud->points.push_back(p);
       nonground_tags.push_back(rp.tag);
+    };
+
+    if (has_global_plane) {
+      // Valid physical floor found by Patchwork++: keep Patchwork++ non-ground + direct above-envelope points
+      for (Eigen::Index k = 0; k < nonground_idx.size(); ++k) {
+        const int ni = nonground_idx(k);
+        if (ni < 0 || static_cast<std::size_t>(ni) >= pw_indices.size()) continue;
+        appendCandidate(raw_pts[pw_indices[static_cast<std::size_t>(ni)]]);
+      }
+    } else {
+      // No physical floor visible in this tight indoor frame: fall back to calibrated nominal floor plane
+      // (global_c = (0,0,-sensor_height), global_n = (0,0,1)) and evaluate all non-ego candidates safely.
+      for (const std::size_t raw_i : pw_indices) {
+        appendCandidate(raw_pts[raw_i]);
+      }
+    }
+    for (const std::size_t raw_i : direct_nonground_indices) {
+      appendCandidate(raw_pts[raw_i]);
     }
     nonground_cloud->width = static_cast<std::uint32_t>(nonground_cloud->points.size());
     nonground_cloud->height = 1;
@@ -551,11 +626,14 @@ class Mid360PatchworkFilterNode : public rclcpp::Node {
   double input_min_range_{0.15};
   double input_max_range_{25.0};
 
+  float pw_sensor_height_{0.42f};
   float pw_uprightness_thr_{0.866f};
   bool residual_gnd_enabled_{true};
   float residual_gnd_margin_{0.08f};
   float residual_gnd_patch_radius_{3.5f};
   float min_obs_height_above_ground_{0.08f};
+  float ground_origin_tol_{0.14f};
+  float ground_max_slope_tan_{0.14f};
 
   bool crop_enabled_{true};
   float crop_min_x_{-0.73f}, crop_max_x_{0.24f};

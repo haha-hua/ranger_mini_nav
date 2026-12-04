@@ -1,0 +1,5 @@
+<library path="ranger_esdf_dynamic_critic">
+  <class name="mppi::critics::EsdfDynamicCritic" type="ranger_nav::EsdfDynamicCritic" base_class_type="mppi::critics::CriticFunction">
+    <description>Exact 2D ESDF rectangular chassis clearance and time-indexed spatio-temporal dynamic obstacle critic for Nav2 MPPI.</description>
+  </class>
+</library>

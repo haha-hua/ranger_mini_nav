@@ -45,10 +45,11 @@ class GoalSafeProjector(Node):
 
         self.declare_parameter('cost_threshold', 85)         # 代价大于此值视为危险/障碍物
         self.declare_parameter('max_search_radius', 3.0)     # 最大向外吸附搜索半径 (米)
-        self.declare_parameter('robot_radius', 0.35)         # 机器人安全包络半径 (米)
+        self.declare_parameter('robot_radius', 0.25)         # 机器人安全包络半径 (实测半宽 0.25m)
         self.declare_parameter('check_footprint_orientation', False)  # 配合 SmacPlannerHybrid 校验矩形目标朝向
-        self.declare_parameter('footprint_half_length', 0.41)
-        self.declare_parameter('footprint_half_width', 0.30)
+        self.declare_parameter('footprint_half_length', 0.37)
+        self.declare_parameter('footprint_half_width', 0.25)
+        self.declare_parameter('allow_unknown_goals', True)           # 允许未知区探索目标直通给 BT UnknownGoalBranch
         self.declare_parameter('goal_in_topic', '/goal_pose')
         self.declare_parameter('safe_goal_topic', '/goal_pose_safe')
 
@@ -59,6 +60,7 @@ class GoalSafeProjector(Node):
             self.get_parameter('check_footprint_orientation').value)
         self.half_length = float(self.get_parameter('footprint_half_length').value)
         self.half_width = float(self.get_parameter('footprint_half_width').value)
+        self.allow_unknown_goals = bool(self.get_parameter('allow_unknown_goals').value)
         self._fp_sample_cache = None
 
         self.costmap = None
@@ -299,9 +301,9 @@ class GoalSafeProjector(Node):
         robot_pos = self.get_robot_pose()
         res = self.map_info.resolution
 
-        # 0. 近距微调优先：若目标仅轻微点偏在窄道墙边 (<=0.35m)，优先横移吸附到最近的通道中线，不把点拖出窄道
+        # 0. 近距微调优先：若目标仅轻微点偏在窄道墙边 (<=0.55m)，优先横移吸附到最近的通道中线，不把点拖出窄道
         r_near = res
-        while r_near <= min(0.35, self.max_radius):
+        while r_near <= min(0.55, self.max_radius):
             num_samples = max(8, int(2.0 * math.pi * r_near / res))
             for i in range(num_samples):
                 ang = 2.0 * math.pi * i / num_samples
@@ -361,10 +363,16 @@ class GoalSafeProjector(Node):
 
         mx, my = self.world_to_map(x, y)
         if mx is None or my is None:
+            if self.allow_unknown_goals:
+                self.get_logger().info(f'目标点 ({x:.2f}, {y:.2f}) 位于当前地图范围外(未知区)，放行探索。')
+                return
             is_dangerous = True
             cost = 255
         else:
             cost = self.get_cost(mx, my)
+            if cost < 0 and self.allow_unknown_goals:
+                self.get_logger().info(f'目标点 ({x:.2f}, {y:.2f}) 位于未知区域 (cost=-1)，放行至未知区探索分支。')
+                return
             is_dangerous = (cost >= self.cost_thresh) or (not self.is_circle_free(x, y, self.robot_radius))
 
         if not is_dangerous:
