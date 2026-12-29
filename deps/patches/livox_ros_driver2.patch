@@ -1,0 +1,239 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 5a5c52e..7d1e9dd 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -3,6 +3,10 @@
+ cmake_minimum_required(VERSION 3.14)
+ project(livox_ros_driver2)
+ 
++if(NOT CMAKE_BUILD_TYPE)
++  set(CMAKE_BUILD_TYPE Release)
++endif()
++
+ # Default to C99
+ if(NOT CMAKE_C_STANDARD)
+   set(CMAKE_C_STANDARD 99)
+diff --git a/src/config/MID360_config.json b/src/config/MID360_config.json
+index 1d246a5..959040a 100644
+--- a/src/config/MID360_config.json
++++ b/src/config/MID360_config.json
+@@ -1,34 +1,62 @@
+ {
+-  "lidar_summary_info" : {
++  "lidar_summary_info": {
+     "lidar_type": 8
+   },
+   "MID360": {
+-    "lidar_net_info" : {
++    "lidar_net_info": {
+       "cmd_data_port": 56100,
+       "push_msg_port": 56200,
+       "point_data_port": 56300,
+       "imu_data_port": 56400,
+       "log_data_port": 56500
+     },
+-    "host_net_info" : {
+-      "cmd_data_ip" : "192.168.1.50",
++    "host_net_info": {
++      "host_ip": "192.168.1.50",
++      "cmd_data_ip": "192.168.1.50",
+       "cmd_data_port": 56101,
+       "push_msg_ip": "192.168.1.50",
+       "push_msg_port": 56201,
+       "point_data_ip": "192.168.1.50",
+       "point_data_port": 56301,
+-      "imu_data_ip" : "192.168.1.50",
++      "imu_data_ip": "192.168.1.50",
+       "imu_data_port": 56401,
+-      "log_data_ip" : "",
++      "log_data_ip": "",
+       "log_data_port": 56501
+     }
+   },
+-  "lidar_configs" : [
++  "Mid360s": {
++    "lidar_net_info": {
++      "cmd_data_port": 56100,
++      "push_msg_port": 56200,
++      "point_data_port": 56300,
++      "imu_data_port": 56400,
++      "log_data_port": 56500
++    },
++    "host_net_info": [
++      {
++        "lidar_ip": [
++          "192.168.1.113"
++        ],
++        "host_ip": "192.168.1.50",
++        "cmd_data_ip": "192.168.1.50",
++        "cmd_data_port": 56101,
++        "push_msg_ip": "192.168.1.50",
++        "push_msg_port": 56201,
++        "point_data_ip": "192.168.1.50",
++        "point_data_port": 56301,
++        "imu_data_ip": "192.168.1.50",
++        "imu_data_port": 56401,
++        "log_data_ip": "",
++        "log_data_port": 56501
++      }
++    ]
++  },
++  "lidar_configs": [
+     {
+-      "ip" : "192.168.1.146",
+-      "pcl_data_type" : 1,
+-      "pattern_mode" : 0,
+-      "extrinsic_parameter" : {
++      "ip": "192.168.1.113",
++      "pcl_data_type": 1,
++      "pattern_mode": 0,
++      "extrinsic_parameter": {
+         "roll": 0.0,
+         "pitch": 0.0,
+         "yaw": 0.0,
+@@ -39,4 +67,3 @@
+     }
+   ]
+ }
+-
+diff --git a/src/src/comm/pub_handler.cpp b/src/src/comm/pub_handler.cpp
+index edf99cc..11b9677 100644
+--- a/src/src/comm/pub_handler.cpp
++++ b/src/src/comm/pub_handler.cpp
+@@ -430,6 +430,8 @@ void LidarPubHandler::ProcessCartesianHighPoint(RawPacket &pkt) {
+   LivoxLidarCartesianHighRawPoint *raw =
+       (LivoxLidarCartesianHighRawPoint *)pkt.raw_data.data();
+   PointXyzlt point = {};
++  std::lock_guard<std::mutex> lock(mutex_);
++  points_clouds_.reserve(points_clouds_.size() + pkt.point_num);
+   for (uint32_t i = 0; i < pkt.point_num; i++) {
+     if (pkt.extrinsic_enable) {
+       point.x = raw[i].x / 1000.0;
+@@ -453,7 +455,6 @@ void LidarPubHandler::ProcessCartesianHighPoint(RawPacket &pkt) {
+     point.line = i % pkt.line_num;
+     point.tag = raw[i].tag;
+     point.offset_time = pkt.time_stamp + i * pkt.point_interval;
+-    std::lock_guard<std::mutex> lock(mutex_);
+     points_clouds_.push_back(point);
+   }
+ }
+@@ -462,6 +463,8 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket &pkt) {
+   LivoxLidarCartesianLowRawPoint *raw =
+       (LivoxLidarCartesianLowRawPoint *)pkt.raw_data.data();
+   PointXyzlt point = {};
++  std::lock_guard<std::mutex> lock(mutex_);
++  points_clouds_.reserve(points_clouds_.size() + pkt.point_num);
+   for (uint32_t i = 0; i < pkt.point_num; i++) {
+     if (pkt.extrinsic_enable) {
+       point.x = raw[i].x / 100.0;
+@@ -485,7 +488,6 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket &pkt) {
+     point.line = i % pkt.line_num;
+     point.tag = raw[i].tag;
+     point.offset_time = pkt.time_stamp + i * pkt.point_interval;
+-    std::lock_guard<std::mutex> lock(mutex_);
+     points_clouds_.push_back(point);
+   }
+ }
+@@ -493,6 +495,8 @@ void LidarPubHandler::ProcessCartesianLowPoint(RawPacket &pkt) {
+ void LidarPubHandler::ProcessSphericalPoint(RawPacket &pkt) {
+   LivoxLidarSpherPoint *raw = (LivoxLidarSpherPoint *)pkt.raw_data.data();
+   PointXyzlt point = {};
++  std::lock_guard<std::mutex> lock(mutex_);
++  points_clouds_.reserve(points_clouds_.size() + pkt.point_num);
+   for (uint32_t i = 0; i < pkt.point_num; i++) {
+     double radius = raw[i].depth / 1000.0;
+     double theta = raw[i].theta / 100.0 / 180 * PI;
+@@ -523,7 +527,6 @@ void LidarPubHandler::ProcessSphericalPoint(RawPacket &pkt) {
+     point.line = i % pkt.line_num;
+     point.tag = raw[i].tag;
+     point.offset_time = pkt.time_stamp + i * pkt.point_interval;
+-    std::lock_guard<std::mutex> lock(mutex_);
+     points_clouds_.push_back(point);
+   }
+ }
+diff --git a/src/src/lddc.cpp b/src/src/lddc.cpp
+index 7817743..1521f42 100644
+--- a/src/src/lddc.cpp
++++ b/src/src/lddc.cpp
+@@ -149,6 +149,9 @@ void Lddc::PrepareExit(void) {
+ 
+ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index) {
+   while (!QueueIsEmpty(queue)) {
++    while (QueueUsedSize(queue) > 2) {
++      QueuePopUpdate(queue);
++    }
+     StoragePacket pkg;
+     QueuePop(queue, &pkg);
+     if (pkg.points.empty()) {
+@@ -165,6 +168,9 @@ void Lddc::PublishPointcloud2(LidarDataQueue *queue, uint8_t index) {
+ 
+ void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index) {
+   while (!QueueIsEmpty(queue)) {
++    while (QueueUsedSize(queue) > 2) {
++      QueuePopUpdate(queue);
++    }
+     StoragePacket pkg;
+     QueuePop(queue, &pkg);
+     if (pkg.points.empty()) {
+@@ -181,8 +187,10 @@ void Lddc::PublishCustomPointcloud(LidarDataQueue *queue, uint8_t index) {
+ 
+ void Lddc::PublishPointcloud2AndCustomMsg(LidarDataQueue *queue,
+                                           uint8_t index) {
+-  // printf("12312312321\n");
+   while (!QueueIsEmpty(queue)) {
++    while (QueueUsedSize(queue) > 2) {
++      QueuePopUpdate(queue);
++    }
+     StoragePacket pkg;
+     QueuePop(queue, &pkg);
+     if (pkg.points.empty()) {
+@@ -286,7 +294,8 @@ void Lddc::InitPointcloud2Msg(const StoragePacket &pkg, PointCloud2 &cloud,
+ 
+   cloud.header.stamp = rclcpp::Time(timestamp);
+ 
+-  std::vector<LivoxPointXyzrtlt> points;
++  cloud.data.resize(pkg.points_num * sizeof(LivoxPointXyzrtlt));
++  uint8_t *dst = cloud.data.data();
+   for (size_t i = 0; i < pkg.points_num; ++i) {
+     LivoxPointXyzrtlt point;
+     point.x = pkg.points[i].x;
+@@ -296,11 +305,9 @@ void Lddc::InitPointcloud2Msg(const StoragePacket &pkg, PointCloud2 &cloud,
+     point.tag = pkg.points[i].tag;
+     point.line = pkg.points[i].line;
+     point.timestamp = static_cast<double>(pkg.points[i].offset_time);
+-    points.push_back(std::move(point));
++    memcpy(dst + i * sizeof(LivoxPointXyzrtlt), &point,
++           sizeof(LivoxPointXyzrtlt));
+   }
+-  cloud.data.resize(pkg.points_num * sizeof(LivoxPointXyzrtlt));
+-  memcpy(cloud.data.data(), points.data(),
+-         pkg.points_num * sizeof(LivoxPointXyzrtlt));
+ }
+ 
+ void Lddc::PublishPointcloud2Data(const uint8_t index, const uint64_t timestamp,
+@@ -344,6 +351,7 @@ void Lddc::FillPointsToCustomMsg(CustomMsg &livox_msg,
+                                  const StoragePacket &pkg) {
+   uint32_t points_num = pkg.points_num;
+   const std::vector<PointXyzlt> &points = pkg.points;
++  livox_msg.points.reserve(points_num);
+   for (uint32_t i = 0; i < points_num; ++i) {
+     CustomPoint point;
+     point.x = points[i].x;
+@@ -468,7 +476,7 @@ Lddc::GetCurrentPublisher(uint8_t handle) {
+   } else {
+     if (!global_pub_) {
+       std::string topic_name("livox/lidar");
+-      queue_size = queue_size * 8; // shared queue size is 256, for all lidars
++      queue_size = 10; // bounded KeepLast(10) prevents massive DDS writer history caches
+       if (kAllMsg == transfer_format_) {
+         global_pub_ =
+             cur_node_->create_publisher<CustomMsg>(topic_name, queue_size);
+@@ -504,7 +512,7 @@ Lddc::GetCurrentPublisher2(uint8_t handle) {
+   } else {
+     if (!global_pub_) {
+       std::string topic_name("livox/lidar");
+-      queue_size = queue_size * 8; // shared queue size is 256, for all lidars
++      queue_size = 10; // bounded KeepLast(10) prevents massive DDS writer history caches
+       if (kAllMsg == transfer_format_) {
+         global_pub_ =
+             cur_node_->create_publisher<CustomMsg>(topic_name, queue_size);

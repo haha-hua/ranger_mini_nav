@@ -1,0 +1,158 @@
+diff --git a/src/rm_localization/icp_registration/src/icp_registration.cpp b/src/rm_localization/icp_registration/src/icp_registration.cpp
+index e5ccba2..4807c51 100644
+--- a/src/rm_localization/icp_registration/src/icp_registration.cpp
++++ b/src/rm_localization/icp_registration/src/icp_registration.cpp
+@@ -83,6 +83,7 @@ IcpNode::IcpNode(const rclcpp::NodeOptions &options)
+     tf2::Quaternion q;
+     q.setRPY(initial_pose_vec.at(3), initial_pose_vec.at(4),
+              initial_pose_vec.at(5));
++    initial_pose_.orientation = tf2::toMsg(q);
+   } catch (const std::out_of_range &ex) {
+     RCLCPP_ERROR(this->get_logger(),
+                  "initial_pose is not a vector with 6 elements, what():%s",
+@@ -157,13 +158,15 @@ IcpNode::~IcpNode() {
+ void IcpNode::pointcloudCallback(
+     const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
+   pcl::fromROSMsg(*msg, *cloud_in_);
+-  if (first_scan_) {
++  if (first_scan_ && !cloud_in_->empty()) {
+     auto pose_msg =
+         std::make_shared<geometry_msgs::msg::PoseWithCovarianceStamped>();
+     pose_msg->header = msg->header;
+     pose_msg->pose.pose = initial_pose_;
+     initialPoseCallback(pose_msg);
+-    first_scan_ = false;
++    if (is_ready_) {
++      first_scan_ = false;
++    }
+   }
+ }
+ 
+@@ -193,10 +196,10 @@ void IcpNode::initialPoseCallback(
+   // Eigen::Isometry3d laser_to_odom;
+   Eigen::Matrix4d laser_to_odom = Eigen::Matrix4d::Identity();
+   try {
+-    // Get odom to laser transform
++    // Get latest odom to laser transform without future-extrapolation failure on real hardware
+     auto transform =
+-        tf_buffer_->lookupTransform(laser_frame_id_, range_odom_frame_id_, now(),
+-                                    rclcpp::Duration::from_seconds(10));
++        tf_buffer_->lookupTransform(laser_frame_id_, range_odom_frame_id_, rclcpp::Time(0),
++                                    rclcpp::Duration::from_seconds(3.0));
+     // RCLCPP_INFO(get_logger(), "%s", transform.header.frame_id.c_str());
+     Eigen::Vector3d t(transform.transform.translation.x,
+                       transform.transform.translation.y,
+@@ -296,9 +299,10 @@ Eigen::Matrix4d IcpNode::multiAlignSync(PointCloudXYZI::Ptr source,
+   RCLCPP_INFO(this->get_logger(), "initial guess: %f, %f, %f, %f, %f, %f",
+               xyz(0), xyz(1), xyz(2), rpy(0), rpy(1), rpy(2));
+ 
++  int yaw_step = (yaw_resolution_ > 1e-4) ? static_cast<int>(std::round(yaw_offset_ / yaw_resolution_)) : 0;
+   for (int i = -1; i <= 1; i++) {
+     for (int j = -1; j <= 1; j++) {
+-      for (int k = -yaw_offset_; k <= yaw_offset_; k++) {
++      for (int k = -yaw_step; k <= yaw_step; k++) {
+         Eigen::Vector3f pos(xyz(0) + i * xy_offset_, xyz(1) + j * xy_offset_,
+                             xyz(2));
+         Eigen::AngleAxisf yawAngle(rpy(2) + k * yaw_resolution_,
+diff --git a/src/rm_perception/linefit_ground_segementation_ros2/linefit_ground_segmentation_ros/src/ground_segmentation_node.cc b/src/rm_perception/linefit_ground_segementation_ros2/linefit_ground_segmentation_ros/src/ground_segmentation_node.cc
+index 9cbea9c..7f112ca 100644
+--- a/src/rm_perception/linefit_ground_segementation_ros2/linefit_ground_segmentation_ros/src/ground_segmentation_node.cc
++++ b/src/rm_perception/linefit_ground_segementation_ros2/linefit_ground_segmentation_ros/src/ground_segmentation_node.cc
+@@ -1,3 +1,4 @@
++#include <cmath>
+ #include <memory>
+ 
+ #include <geometry_msgs/msg/transform_stamped.hpp>
+@@ -26,6 +27,10 @@ public:
+   GroundSegmentationParams params_;
+   std::shared_ptr<GroundSegmentation> segmenter_;
+   std::string gravity_aligned_frame_;
++  double self_filter_x_min_{0.0};
++  double self_filter_x_max_{0.0};
++  double self_filter_y_min_{0.0};
++  double self_filter_y_max_{0.0};
+ };
+ 
+ SegmentationNode::SegmentationNode(const rclcpp::NodeOptions &node_options)
+@@ -53,16 +58,19 @@ SegmentationNode::SegmentationNode(const rclcpp::NodeOptions &node_options)
+       this->declare_parameter("line_search_angle", params_.line_search_angle);
+   params_.n_threads = this->declare_parameter("n_threads", params_.n_threads);
+   // Params that need to be squared.
+-  double r_min, r_max, max_fit_error;
+-  if (this->get_parameter("r_min", r_min)) {
+-    params_.r_min_square = r_min * r_min;
+-  }
+-  if (this->get_parameter("r_max", r_max)) {
+-    params_.r_max_square = r_max * r_max;
+-  }
+-  if (this->get_parameter("max_fit_error", max_fit_error)) {
+-    params_.max_error_square = max_fit_error * max_fit_error;
+-  }
++  const double r_min =
++      this->declare_parameter("r_min", std::sqrt(params_.r_min_square));
++  const double r_max =
++      this->declare_parameter("r_max", std::sqrt(params_.r_max_square));
++  const double max_fit_error =
++      this->declare_parameter("max_fit_error", std::sqrt(params_.max_error_square));
++  params_.r_min_square = r_min * r_min;
++  params_.r_max_square = r_max * r_max;
++  params_.max_error_square = max_fit_error * max_fit_error;
++  self_filter_x_min_ = this->declare_parameter("self_filter_x_min", 0.0);
++  self_filter_x_max_ = this->declare_parameter("self_filter_x_max", 0.0);
++  self_filter_y_min_ = this->declare_parameter("self_filter_y_min", 0.0);
++  self_filter_y_max_ = this->declare_parameter("self_filter_y_max", 0.0);
+   segmenter_ = std::make_shared<GroundSegmentation>(params_);
+   std::string ground_topic, obstacle_topic, input_topic;
+   ground_topic = this->declare_parameter("ground_output_topic", "ground_cloud");
+@@ -83,8 +91,27 @@ SegmentationNode::SegmentationNode(const rclcpp::NodeOptions &node_options)
+ 
+ void SegmentationNode::scanCallback(
+     const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
++  pcl::PointCloud<pcl::PointXYZ> cloud_raw;
++  pcl::fromROSMsg(*msg, cloud_raw);
+   pcl::PointCloud<pcl::PointXYZ> cloud;
+-  pcl::fromROSMsg(*msg, cloud);
++  const bool use_box_self_filter =
++      (self_filter_x_max_ > self_filter_x_min_) &&
++      (self_filter_y_max_ > self_filter_y_min_);
++  if (use_box_self_filter) {
++    cloud.reserve(cloud_raw.size());
++    for (const auto &pt : cloud_raw.points) {
++      if (!std::isfinite(pt.x) || !std::isfinite(pt.y) || !std::isfinite(pt.z)) {
++        continue;
++      }
++      if (pt.x >= self_filter_x_min_ && pt.x <= self_filter_x_max_ &&
++          pt.y >= self_filter_y_min_ && pt.y <= self_filter_y_max_) {
++        continue;
++      }
++      cloud.push_back(pt);
++    }
++  } else {
++    cloud = std::move(cloud_raw);
++  }
+   pcl::PointCloud<pcl::PointXYZ> cloud_transformed;
+ 
+   std::vector<int> labels;
+@@ -122,10 +149,19 @@ void SegmentationNode::scanCallback(
+   segmenter_->segment(cloud_proc, &labels);
+   pcl::PointCloud<pcl::PointXYZ> ground_cloud, obstacle_cloud;
+   for (size_t i = 0; i < cloud.size(); ++i) {
+-    if (labels[i] == 1)
++    if (labels[i] == 1) {
+       ground_cloud.push_back(cloud[i]);
+-    else
+-      obstacle_cloud.push_back(cloud[i]);
++    } else {
++      const auto &pt = cloud_proc[i];
++      if (!std::isfinite(pt.x) || !std::isfinite(pt.y) || !std::isfinite(pt.z)) {
++        continue;
++      }
++      const double range_sq = static_cast<double>(pt.x) * pt.x +
++                              static_cast<double>(pt.y) * pt.y;
++      if (range_sq > params_.r_min_square) {
++        obstacle_cloud.push_back(cloud[i]);
++      }
++    }
+   }
+   auto ground_msg = std::make_shared<sensor_msgs::msg::PointCloud2>();
+   auto obstacle_msg = std::make_shared<sensor_msgs::msg::PointCloud2>();

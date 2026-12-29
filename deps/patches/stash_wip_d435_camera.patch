@@ -1,0 +1,109 @@
+diff --git a/kill_all.sh b/kill_all.sh
+index ec73c4b..49ed456 100755
+--- a/kill_all.sh
++++ b/kill_all.sh
+@@ -39,6 +39,8 @@ pkill -9 -f "async_slam_toolbox_node" 2>/dev/null || true
+ 
+ # 4. 强力终止雷达驱动与感知定位进程
+ pkill -9 -f "livox_ros_driver2_node" 2>/dev/null || true
++pkill -9 -f "realsense2_camera" 2>/dev/null || true
++pkill -9 -f "rqt_image_view" 2>/dev/null || true
+ pkill -9 -f "ranger_base_node" 2>/dev/null || true
+ pkill -9 -f "fastlio_mapping" 2>/dev/null || true
+ pkill -9 -f "icp_registration_node" 2>/dev/null || true
+diff --git a/ros2_ws/src/ranger_nav/launch/real_mapping.launch.py b/ros2_ws/src/ranger_nav/launch/real_mapping.launch.py
+index 8b3264e..40d23b7 100644
+--- a/ros2_ws/src/ranger_nav/launch/real_mapping.launch.py
++++ b/ros2_ws/src/ranger_nav/launch/real_mapping.launch.py
+@@ -17,6 +17,8 @@ def generate_launch_description():
+     navigation = LaunchConfiguration('navigation', default='true')
+     record_bag = LaunchConfiguration('record_bag', default='true')
+     bag_dir = LaunchConfiguration('bag_dir', default='/home/haha_hua/small_car/bags')
++    start_camera = LaunchConfiguration('start_camera', default='true')
++    show_camera_view = LaunchConfiguration('show_camera_view', default='true')
+ 
+     return LaunchDescription([
+         DeclareLaunchArgument('use_rviz', default_value='true', description='Start RViz2'),
+@@ -26,6 +28,8 @@ def generate_launch_description():
+         DeclareLaunchArgument('navigation', default_value='true', description='Enable Nav2 exploration control'),
+         DeclareLaunchArgument('record_bag', default_value='true', description='Auto-record rosbag2 during real_mapping'),
+         DeclareLaunchArgument('bag_dir', default_value='/home/haha_hua/small_car/bags', description='Bag output directory'),
++        DeclareLaunchArgument('start_camera', default_value='true', description='Launch Intel RealSense D435 driver'),
++        DeclareLaunchArgument('show_camera_view', default_value='true', description='Auto-open rqt_image_view on D435 RGB stream'),
+         IncludeLaunchDescription(
+             PythonLaunchDescriptionSource(
+                 os.path.join(pkg, 'launch', 'real_navigation.launch.py')),
+@@ -38,6 +42,8 @@ def generate_launch_description():
+                 'navigation': navigation,
+                 'record_bag': record_bag,
+                 'bag_dir': bag_dir,
++                'start_camera': start_camera,
++                'show_camera_view': show_camera_view,
+             }.items(),
+         ),
+     ])
+diff --git a/ros2_ws/src/ranger_nav/launch/real_navigation.launch.py b/ros2_ws/src/ranger_nav/launch/real_navigation.launch.py
+index bd7fc13..fb9c0eb 100644
+--- a/ros2_ws/src/ranger_nav/launch/real_navigation.launch.py
++++ b/ros2_ws/src/ranger_nav/launch/real_navigation.launch.py
+@@ -111,7 +111,12 @@ def generate_launch_description():
+     nav2_bringup = get_package_share_directory('nav2_bringup')
+     ranger_bringup = get_package_share_directory('ranger_bringup')
+ 
++    realsense_bringup = get_package_share_directory('realsense2_camera')
++
+     use_rviz = LaunchConfiguration('use_rviz')
++    start_camera = LaunchConfiguration('start_camera')
++    show_camera_view = LaunchConfiguration('show_camera_view')
++    camera_rgb_topic = LaunchConfiguration('camera_rgb_topic')
+     map_yaml = LaunchConfiguration('map')
+     params_file = LaunchConfiguration('params_file')
+     autostart = LaunchConfiguration('autostart')
+@@ -154,6 +159,9 @@ def generate_launch_description():
+             description='SLAM Toolbox parameters for real hardware'),
+         DeclareLaunchArgument('start_chassis', default_value='true', description='Launch ranger_base_node over CAN'),
+         DeclareLaunchArgument('start_lidar', default_value='true', description='Launch livox_ros_driver2_node'),
++        DeclareLaunchArgument('start_camera', default_value='false', description='Launch Intel RealSense D435 camera driver'),
++        DeclareLaunchArgument('show_camera_view', default_value='false', description='Open rqt_image_view displaying D435 RGB stream'),
++        DeclareLaunchArgument('camera_rgb_topic', default_value='/camera/camera/color/image_raw', description='RGB image topic shown in rqt_image_view'),
+         DeclareLaunchArgument('can_port', default_value='can0', description='SocketCAN interface for Ranger Mini V3'),
+         DeclareLaunchArgument(
+             'wheel_odom_topic', default_value='/wheel_odom',
+@@ -432,6 +440,30 @@ def generate_launch_description():
+         parameters=[{'use_sim_time': False}],
+     )
+ 
++    realsense_camera = IncludeLaunchDescription(
++        PythonLaunchDescriptionSource(
++            os.path.join(realsense_bringup, 'launch', 'rs_launch.py')),
++        condition=IfCondition(start_camera),
++        launch_arguments={
++            'camera_name': 'camera',
++            'camera_namespace': 'camera',
++            'enable_color': 'true',
++            'rgb_camera.color_profile': '640,480,30',
++            'enable_depth': 'true',
++            'depth_module.depth_profile': '640,480,15',
++            'pointcloud.enable': 'false',
++        }.items(),
++    )
++
++    camera_rgb_view = Node(
++        package='rqt_image_view',
++        executable='rqt_image_view',
++        name='camera_rgb_view',
++        output='screen',
++        condition=IfCondition(show_camera_view),
++        arguments=[camera_rgb_topic],
++    )
++
+     actions = list(declarations)
+     if not os.environ.get('CYCLONEDDS_URI'):
+         cyclone_cfg = os.path.join(pkg, 'config', 'cyclonedds_local.xml')
+@@ -461,5 +493,5 @@ def generate_launch_description():
+             speed_governor,
+             dynamic_obstacle_predictor,
+         ]),
+-        TimerAction(period=9.5, actions=[rviz]),
++        TimerAction(period=9.5, actions=[rviz, realsense_camera, camera_rgb_view]),
+     ])
